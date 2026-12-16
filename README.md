@@ -12,6 +12,10 @@ Mac アプリは、ターミナルで次の1行を実行すると入ります（
 curl -fsSL https://raw.githubusercontent.com/Shunny112/chacking-real-tool/main/app/get.sh | sh
 ```
 
+**表示言語 / Language**　Mac は「設定」（⌘,）の「言語」、ブラウザは右上の色の丸から「言語」を開き、「日本語」または「English」を選びます。初回の案内からも変更できます。メモや資料の内容は変わりません。
+
+To switch to English, open Settings (⌘,) on Mac or click the color circle in the dashboard. Choose **English** under **言語**. Only the interface changes. Documents, notes and project data stay in their original language.
+
 画面に出るもの:
 
 | 欄 | 中身 |

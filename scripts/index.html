@@ -253,7 +253,10 @@ body.side-off .pane { max-width:1480px; }
 #ver-btn { font-variant-numeric:tabular-nums; color:var(--faint); }
 #ver-btn:hover, #ver-btn[aria-expanded="true"] { color:var(--text); }
 /* 見た目と色の窓 */
-.themepop { width:min(320px, calc(100vw - 24px)); }
+.language-row { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:4px 9px 10px; padding-bottom:10px; border-bottom:1px solid var(--line); font-size:13px; font-weight:600; }
+.language-select { font:inherit; color:var(--text); background:var(--panel); padding:5px 9px; border-radius:7px; border:1px solid var(--line2); }
+.wz-main .language-row { margin:0 0 14px; }
+.themepop { max-height:calc(100dvh - 84px); width:min(320px, calc(100vw - 24px)); }
 .seg3 { display:grid; grid-template-columns:repeat(3, 1fr); gap:2px; margin:4px 8px 10px; padding:2px; border-radius:9px; background:var(--fill); }
 .seg3 button { border:0; background:none; padding:6px 0; border-radius:7px; font:inherit; font-size:12.5px; color:var(--sub); cursor:pointer; }
 .seg3 button:hover { color:var(--text); }
@@ -637,6 +640,7 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
 </div>
 
 <div class="pop themepop" id="themepop" role="dialog" aria-label="見た目と色" hidden>
+  <label class="language-row"><span>言語</span><select class="language-select"><option lang="ja" value="ja" translate="no">日本語</option><option lang="en" value="en" translate="no">English</option></select></label>
   <div class="theme-ctl"></div>
 </div>
 
@@ -645,6 +649,7 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
   <ol class="wz-steps" id="wz-steps"><li>ようこそ</li><li>お知らせ</li><li>見た目</li><li>資料の確認</li><li>はじめる</li></ol>
   <div class="wz-main">
    <section data-s="0">
+    <label class="language-row"><span>言語</span><select class="language-select"><option lang="ja" value="ja" translate="no">日本語</option><option lang="en" value="en" translate="no">English</option></select></label>
     <p class="wz-kicker">はじめの案内</p>
     <h1 id="wz-title">Retriever へようこそ</h1>
     <p class="wz-lead"><b id="wz-proj"></b> の開発の様子を、この画面で自動で更新しながら見られます。はじめに、お知らせと見た目を決めて、資料がそろっているかを確かめます。あとからいつでも変えられます。</p>
@@ -718,6 +723,8 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
   <div class="cmdk-foot"><span><kbd>↑</kbd><kbd>↓</kbd> 選ぶ</span><span><kbd>⏎</kbd> 開く　<kbd>esc</kbd> 閉じる</span></div>
 </div></div>
 <div class="tip" id="tip"></div>
+<script src="/english.js"></script>
+<script src="/language.js"></script>
 <script>
 const CONFIG = /*CONFIG*/{};
 const CID = Math.random().toString(36).slice(2, 12); // このタブの印（見ているかをサーバーに伝えるのに使う）
@@ -824,7 +831,7 @@ async function browse(dir) {
     const d = await r.json(); if (!r.ok) throw new Error(d.error || r.status);
     fsbCur = d.path; $("#fsb-path").textContent = d.path + (d.git ? "（git のリポジトリ）" : "");
     $("#fsb-up").disabled = !d.parent; $("#fsb-up").dataset.p = d.parent; $("#fsb-home").dataset.p = d.home;
-    $("#fsb-list").replaceChildren(...(d.dirs.length ? d.dirs.map(x => { const li = document.createElement("li"), b = document.createElement("button"); b.type = "button"; b.textContent = x.name; if (x.git) b.className = "git"; b.onclick = () => browse(d.path.replace(/\/$/, "") + "/" + x.name); li.appendChild(b); return li; }) : [Object.assign(document.createElement("li"), { className: "sub", textContent: "　この中にフォルダはありません。" })]));
+    $("#fsb-list").replaceChildren(...(d.dirs.length ? d.dirs.map(x => { const li = document.createElement("li"), b = document.createElement("button"); b.type = "button"; b.translate = false; b.textContent = x.name; if (x.git) b.className = "git"; b.onclick = () => browse(d.path.replace(/\/$/, "") + "/" + x.name); li.appendChild(b); return li; }) : [Object.assign(document.createElement("li"), { className: "sub", textContent: "　この中にフォルダはありません。" })]));
   } catch (e) { projMsg("開けませんでした：" + e.message, true); }
 }
 $("#proj-browse").onclick = () => browse($("#proj-path").value.trim() || undefined);
@@ -834,7 +841,7 @@ $("#fsb-use").onclick = () => { if (fsbCur) { $("#proj-path").value = fsbCur; op
 loadProjects(); setInterval(() => HIDDEN() || loadProjects(), 15000); window.addEventListener("focus", loadProjects);
 document.title = `${CONFIG.title} — Retriever`;
 // 変更中のファイル。最初の6行だけを出し、残りは開いて見る
-const fileRow = f => `<tr><td class="mono">${esc(f.path)} <span class="tag">${esc(f.st)}</span></td><td class="num">${f.add == null ? "—" : `<span class="plus">+${f.add}</span> <span class="minus">−${f.del}</span>`}</td><td class="sub nowrap">${f.at ? ago2(f.at) : "—"}</td></tr>`;
+const fileRow = f => `<tr><td class="mono" translate="no">${esc(f.path)} <span class="tag">${esc(f.st)}</span></td><td class="num">${f.add == null ? "—" : `<span class="plus">+${f.add}</span> <span class="minus">−${f.del}</span>`}</td><td class="sub nowrap">${f.at ? ago2(f.at) : "—"}</td></tr>`;
 function fileTable(files, total) {
   if (!files.length) return "";
   const head = `<thead><tr><th>変更中のファイル（新しく保存した順）</th><th class="num">行</th><th>最後の保存</th></tr></thead>`;
@@ -846,11 +853,11 @@ function renderLocal(st) {
   const defs = st.repoDefs.filter(d => d.local);
   paneHide("local", !defs.length);
   $("#local").innerHTML = defs.map(d => {
-    const r = st.local[d.key]; if (!r) return `<div class="card"><h3>${esc(d.name)}</h3><p class="sub">確かめています</p></div>`;
-    if (r.error) return `<div class="card"><h3>${esc(d.name)}</h3><p class="ng">読み取れませんでした：${esc(r.error)}</p></div>`;
+    const r = st.local[d.key]; if (!r) return `<div class="card"><h3 translate="no">${esc(d.name)}</h3><p class="sub">確かめています</p></div>`;
+    if (r.error) return `<div class="card"><h3 translate="no">${esc(d.name)}</h3><p class="ng">読み取れませんでした：${esc(r.error)}</p></div>`;
     const sync = !r.upstream ? '<span class="sub">リモートとの対応なし</span>' : (r.ahead || r.behind) ? `${r.ahead ? `<span class="ng">未 push ${r.ahead}件</span> ` : ""}${r.behind ? `<span class="ng">未取り込み ${r.behind}件</span>` : ""}` : '<span class="ok">リモートと同じ</span>';
-    const commits = (r.commits || []).map(c => `<tr><td class="mono nowrap">${esc(c.sha)}</td><td>${esc(c.msg)}</td><td class="sub" style="white-space:nowrap">${ago(c.at)}</td></tr>`).join("") || '<tr><td colspan="3" class="empty">コミットはまだありません。</td></tr>';
-    return `<div class="card"><div class="repo-h"><h3>${esc(d.name)}</h3><span class="chip mono" title="作業中のブランチ">${esc(r.branch)}${r.upstream ? ` → ${esc(r.upstream)}` : ""}</span></div>
+    const commits = (r.commits || []).map(c => `<tr><td class="mono nowrap">${esc(c.sha)}</td><td translate="no">${esc(c.msg)}</td><td class="sub" style="white-space:nowrap">${ago(c.at)}</td></tr>`).join("") || '<tr><td colspan="3" class="empty">コミットはまだありません。</td></tr>';
+    return `<div class="card"><div class="repo-h"><h3 translate="no">${esc(d.name)}</h3><span class="chip mono" title="作業中のブランチ"><span translate="no">${esc(r.branch)}${r.upstream ? ` → ${esc(r.upstream)}` : ""}</span></span></div>
       <div class="stats"><div><span class="k">まだコミットしていない変更</span>${r.changed ? `<b>${r.changed}</b> ファイル${r.untracked ? `<span class="sub">（新しいファイル ${r.untracked}）</span>` : ""}` : '<span class="ok">なし</span>'}</div>
       <div><span class="k">リモートとの差</span>${sync}</div></div>
       ${fileTable(r.files || [], r.changed)}
@@ -873,7 +880,7 @@ function renderActivity(st) {
   const lastFile = a.touches[0];
   const bits = [];
   if (a.on.files) bits.push(`最後の保存 ${lastFile ? `${ago2(lastFile.at)}（<span class="mono">${esc(lastFile.path)}</span>）` : "—"}`);
-  if (a.on.agents) bits.push(`AI の最後の操作 ${lastAi ? `${ago2(lastAi)}（${esc(a.actions[0].text)}）` : "—"}`);
+  if (a.on.agents) bits.push(`AI の最後の操作 ${lastAi ? `${ago2(lastAi)}（<span translate="no">${esc(a.actions[0].text)}</span>）` : "—"}`);
   $("#now").className = "now " + cls;
   $("#now").innerHTML = `<span><span class="dot"></span><b>${label}</b></span><span class="sub">${bits.join("　")}</span>`;
   // 12時間の帯（10分ごと）
@@ -886,18 +893,18 @@ function renderActivity(st) {
   $("#strip").innerHTML = rows.join("") + `<div class="axis"><span>${t(0)}</span><span>${t(24)}</span><span>${t(48)}</span><span>今</span></div><p class="vnote">直近12時間を10分ごとに区切り、動きが多いほど濃く塗っています。</p>`;
   // AI
   if (a.on.agents) {
-    const sesRow = s => { const [t2, c] = sessState(s); return `<tr><td>${esc(agentName(s))}<div class="sub mono">${esc(s.id)}${s.where && s.where !== "." ? "・" + esc(s.where) : ""}</div></td><td class="${c} nowrap">${t2}</td><td>${esc(s.lastText)}</td><td class="sub nowrap">${ago2(s.lastAt)}</td></tr>`; };
+    const sesRow = s => { const [t2, c] = sessState(s); return `<tr><td>${esc(agentName(s))}<div class="sub mono">${esc(s.id)}${s.where && s.where !== "." ? "・" + esc(s.where) : ""}</div></td><td class="${c} nowrap">${t2}</td><td translate="no">${esc(s.lastText)}</td><td class="sub nowrap">${ago2(s.lastAt)}</td></tr>`; };
     const live = a.sessions.filter(s => s.state !== "idle"), waiting = a.sessions.filter(s => s.state === "idle");
     const ses = live.map(sesRow).join("") || `<tr><td colspan="4" class="empty">${a.sessions.length ? "いま動いている AI はありません。" : "この6時間に、このプロジェクトで動いた Claude Code・Codex はありません。"}</td></tr>`;
     const wait = waiting.length ? `<details class="more"><summary>指示待ちのセッション ${waiting.length}件を見る</summary><table><tbody>${waiting.map(sesRow).join("")}</tbody></table></details>` : "";
-    const acts = a.actions.slice(0, 10).map(x => `<li><time>${new Date(x.at).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</time><span><span class="tag">${esc(agentName(x))}</span> ${esc(x.text)}</span></li>`).join("")
+    const acts = a.actions.slice(0, 10).map(x => `<li><time>${new Date(x.at).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</time><span><span class="tag">${esc(agentName(x))}</span> <span translate="no">${esc(x.text)}</span></span></li>`).join("")
       || '<li class="empty">まだ記録はありません。</li>';
     $("#act-ai").innerHTML = `<h3>AI のセッション</h3><table><thead><tr><th>AI</th><th>状態</th><th>最後の操作</th><th>時刻</th></tr></thead><tbody>${ses}</tbody></table>${wait}
       <h3>AI の操作（新しい順）</h3><ol class="ev">${acts}</ol>`;
   } else $("#act-ai").innerHTML = "";
   // ファイル
   if (a.on.files) {
-    const tf = a.touches.slice(0, 10).map(f => `<tr><td class="mono">${esc(f.path)}</td><td class="tag">${esc(f.kind)}</td><td class="sub" style="white-space:nowrap">${ago2(f.at)}</td></tr>`).join("")
+    const tf = a.touches.slice(0, 10).map(f => `<tr><td class="mono" translate="no">${esc(f.path)}</td><td class="tag">${esc(f.kind)}</td><td class="sub" style="white-space:nowrap">${ago2(f.at)}</td></tr>`).join("")
       || '<tr><td colspan="3" class="empty">サイトを起動してから、まだ保存はありません。</td></tr>';
     const loc = Object.values(st.local || {}).filter(r => r && !r.error);
     const sum = loc.length ? `コミットしていない変更は ${loc.reduce((s, r) => s + (r.changed || 0), 0)} ファイル、<span class="plus">+${loc.reduce((s, r) => s + (r.added || 0), 0)}</span> <span class="minus">−${loc.reduce((s, r) => s + (r.deleted || 0), 0)}</span> 行です（中身は「手元の作業」のタブ）。` : "";
@@ -956,11 +963,11 @@ function render(st) {
   $("#t-sites").textContent = st.checked.sites ? fmt(st.checked.sites).split(" ").pop() : "—";
   $("#t-repos").textContent = st.checked.repos ? fmt(st.checked.repos).split(" ").pop() : "—";
   $("#sites").innerHTML = st.siteDefs.map(d => {
-    const r = st.sites[d.key]; if (!r) return `<tr><td>${esc(d.name)}</td><td colspan="4" class="sub">確かめています</td></tr>`;
+    const r = st.sites[d.key]; if (!r) return `<tr><td translate="no">${esc(d.name)}</td><td colspan="4" class="sub">確かめています</td></tr>`;
     let note = "";
     if (d.expectAccess) note = r.access ? '<span class="ok">Cloudflare Access あり</span>' : '<span class="ng">Access なしで開ける</span>';
     if (r.error) note = `<span class="ng">${esc(r.error)}</span>`;
-    return `<tr><td><a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.name)}</a></td>
+    return `<tr><td translate="no"><a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.name)}</a></td>
       <td>${r.ok ? '<span class="ok">応答あり</span>' : '<span class="ng">応答なし</span>'} <span class="sub">${r.code || ""}</span></td>
       <td class="mono">${esc(r.version) || "—"}</td>
       <td>${fmt(r.since)} <span class="sub">${r.since ? "（" + ago(r.since) + "）" : ""}</span></td><td>${note}</td></tr>`;
@@ -968,14 +975,14 @@ function render(st) {
   $("#repos").innerHTML = ghDefs.map(d => {
     const r = st.repos[d.key] || {};
     const open = (r.open || []).map(p => `<tr><td class="num"><a href="${esc(p.url)}" target="_blank" rel="noopener">#${p.n}</a></td>
-      <td>${esc(p.title)}<div class="sub mono">${esc(p.branch)}</div></td>
+      <td translate="no">${esc(p.title)}<div class="sub mono">${esc(p.branch)}</div></td>
       <td class="nowrap">${p.draft ? "下書き" : "レビュー待ち"}</td>
       <td class="nowrap ${p.ci === "失敗あり" ? "ng" : p.ci === "成功" ? "ok" : ""}">${p.ci}</td><td class="sub nowrap">${ago(p.at)}</td></tr>`).join("")
       || `<tr><td colspan="5" class="empty">オープンの PR はありません。</td></tr>`;
-    const merged = (r.merged || []).map(p => `<tr><td class="num"><a href="${esc(p.url)}" target="_blank" rel="noopener">#${p.n}</a></td><td>${esc(p.title)}</td><td class="sub" style="white-space:nowrap">${fmt(p.at)}</td></tr>`).join("");
-    return `<div class="card"><div class="repo-h"><h3>${esc(d.name)}</h3><span class="chip mono">${esc(d.repo)}</span></div>
+    const merged = (r.merged || []).map(p => `<tr><td class="num"><a href="${esc(p.url)}" target="_blank" rel="noopener">#${p.n}</a></td><td translate="no">${esc(p.title)}</td><td class="sub" style="white-space:nowrap">${fmt(p.at)}</td></tr>`).join("");
+    return `<div class="card"><div class="repo-h"><h3 translate="no">${esc(d.name)}</h3><span class="chip mono">${esc(d.repo)}</span></div>
       ${r.error ? `<p class="ng">読み取れませんでした：${esc(r.error)}</p>` : ""}
-      <p class="sub" style="margin:0;font-size:13px">${esc(d.branch)} の最新 <span class="mono">${esc(r.head?.sha || "—")}</span> ${esc(r.head?.msg || "")} ${r.head ? "（" + fmt(r.head.at) + "）" : ""}</p>
+      <p class="sub" style="margin:0;font-size:13px">${esc(d.branch)} の最新 <span class="mono">${esc(r.head?.sha || "—")}</span> <span translate="no">${esc(r.head?.msg || "")}</span> ${r.head ? "（" + fmt(r.head.at) + "）" : ""}</p>
       <div class="tbox"><table><thead><tr><th class="num">PR</th><th>題名</th><th>段階</th><th>CI</th><th>更新</th></tr></thead><tbody>${open}</tbody></table></div>
       <div class="tbox"><table><thead><tr><th class="num">PR</th><th>最近マージしたもの</th><th>日時</th></tr></thead><tbody>${merged || '<tr><td colspan="3" class="empty">最近のマージはありません。</td></tr>'}</tbody></table></div></div>`;
   }).join("");
@@ -1036,12 +1043,12 @@ async function memoHist() {
     const li = document.createElement("li"), b = document.createElement("button"); b.type = "button";
     const m = h.name.match(/(\d{4})-(\d\d)-(\d\d)_(\d\d)-(\d\d)-(\d\d)/); b.textContent = `${+m[2]}月${+m[3]}日 ${m[4]}:${m[5]}:${m[6]}`;
     b.setAttribute("aria-pressed", String(h.name === oldName));
-    b.onclick = async () => { const d = await (await fetch("/memo/history/" + h.name)).json(); oldName = h.name; oldText = d.text; $("#memo-old").textContent = d.text || "（空）"; $("#memo-old").className = ""; $("#memo-restore").hidden = false; memoHist(); };
+    b.onclick = async () => { const d = await (await fetch("/memo/history/" + h.name)).json(); oldName = h.name; oldText = d.text; $("#memo-old").setAttribute("translate", d.text ? "no" : "yes"); $("#memo-old").textContent = d.text || "（空）"; $("#memo-old").className = ""; $("#memo-restore").hidden = false; memoHist(); };
     li.appendChild(b); return li;
   }) : [Object.assign(document.createElement("li"), { textContent: "まだ前の版はありません。", className: "sub" })]));
 }
 $("#memo-hist").addEventListener("toggle", () => { if ($("#memo-hist").open) memoHist(); });
-$("#memo-restore").onclick = () => { if (!confirm("この版の内容に戻しますか？今の内容は前の版として残ります。")) return; memoEl.value = oldText; fit(); memoSave(true, true); };
+$("#memo-restore").onclick = () => { if (!confirm(uiText("この版の内容に戻しますか？今の内容は前の版として残ります。"))) return; memoEl.value = oldText; fit(); memoSave(true, true); };
 memoLoad().catch(() => memoStatus("メモを読み込めませんでした。サーバーが止まっていないか確かめてください。", true));
 
 // ---- グラフ ----
@@ -1402,7 +1409,7 @@ document.addEventListener("change", e => {
 function openTheme() {
   const r = $("#theme-btn").getBoundingClientRect(); themeUi(); themePop.hidden = false;
   themePop.style.left = Math.max(12, Math.min(r.right - themePop.offsetWidth, innerWidth - themePop.offsetWidth - 12)) + "px"; themePop.style.top = (r.bottom + 8) + "px";
-  $("#theme-btn").setAttribute("aria-expanded", "true"); themePop.querySelector(".theme-mode [aria-pressed=true]")?.focus();
+  $("#theme-btn").setAttribute("aria-expanded", "true"); themePop.querySelector(".language-select").focus();
 }
 function closeTheme() { themePop.hidden = true; $("#theme-btn").setAttribute("aria-expanded", "false"); }
 $("#theme-btn").onclick = () => themePop.hidden ? openTheme() : closeTheme();
@@ -1457,7 +1464,7 @@ function notify(kind, title, body, tag, always) {
   if (MAC_NOTE) return; // Mac ではサーバーが出すので、ここでは出さない（二重にならないように）
   if (!canNote || Notification.permission !== "granted" || (!always && (!noteCfg.on || !noteCfg[kind]))) return;
   if (!always && document.visibilityState === "visible" && document.hasFocus()) return; // 見ているときは出さない
-  try { const n = new Notification(title, { body, tag: CONFIG.root + "|" + (tag || title + body) }); n.onclick = () => { window.focus(); n.close(); }; } catch {}
+  try { const n = new Notification(title === CONFIG.title ? title : uiText(title), { body: kind === "docs" ? body : uiText(body), tag: CONFIG.root + "|" + (tag || title + body) }); n.onclick = () => { window.focus(); n.close(); }; } catch {}
 }
 $("#note-on").onchange = e => noteTurn(e.target.checked);
 notePop.querySelectorAll("[data-k]").forEach(c => c.onchange = () => { noteCfg[c.dataset.k] = c.checked; noteSave({ [c.dataset.k]: c.checked }); });
@@ -1584,6 +1591,7 @@ document.addEventListener("keydown", e => {
 });
 // ---- なんでも探す（⌘K） ----
 const cmdk = $("#cmdk"), cmdkQ = $("#cmdk-q"), cmdkList = $("#cmdk-list");
+window.addEventListener("retriever-language", () => { if (!cmdk.hidden) cmdkRender(); });
 let cmdkItems = [], cmdkSel = 0, cmdkBack = null;
 function cmdkAll() {
   const items = [], q = cmdkQ.value.trim().toLowerCase();
@@ -1593,6 +1601,7 @@ function cmdkAll() {
   projData.list.filter(p => !p.current).forEach(p => items.push({ sec: "プロジェクト", t: p.title, s: shortPath(p.root), r: p.url ? "動いています" : "停止中・起動して開く", run: () => openProject(p.root) }));
   if (q) projData.candidates.forEach(c => items.push({ sec: "プロジェクト", t: c.title, s: shortPath(c.root), r: "追加して開く", run: () => openProject(c.root, true) }));
   const off = document.body.classList.contains("side-off");
+  items.push({ sec: "操作", t: "言語", r: "日本語 / English", run: () => openTheme() });
   items.push({ sec: "操作", t: "ターミナルで開く", r: IN_APP ? "この面の右に" : termCur() ? termCur().name : "cd をコピー", run: () => openTerm() });
   items.push({ sec: "操作", t: "今すぐ確かめる", r: "git・本番・GitHub", run: () => $("#refresh").click() });
   items.push({ sec: "操作", t: off ? "左の一覧を出す" : "左の一覧を閉じる", r: "¥", run: () => setSide(!off) });
@@ -1604,14 +1613,14 @@ function cmdkAll() {
   items.push({ sec: "操作", t: "プロジェクトを追加する", run: () => { openPop(); showAdd(); } });
   items.push({ sec: "操作", t: "メモを書く", r: "6", run: () => { showTab("memo"); memoEl.focus(); } });
   if (typeof openNote === "function") items.push({ sec: "操作", t: "お知らせの設定", run: () => openNote() });
-  return q ? items.filter(x => (x.t + " " + (x.s || "") + " " + x.sec).toLowerCase().includes(q)).slice(0, 80) : items;
+  return q ? items.filter(x => (x.t + " " + (x.s || "") + " " + x.sec + " " + (x.s ? "" : uiText(x.t)) + " " + uiText(x.sec)).toLowerCase().includes(q)).slice(0, 80) : items;
 }
 function cmdkRender() {
   cmdkItems = cmdkAll(); cmdkSel = Math.min(cmdkSel, Math.max(0, cmdkItems.length - 1));
   let sec = "", html = "";
   cmdkItems.forEach((x, i) => {
     if (x.sec !== sec) { sec = x.sec; html += `<li class="sec" role="presentation">${esc(sec)}</li>`; }
-    html += `<li class="it" role="option" data-i="${i}" aria-selected="${i === cmdkSel}"><span class="t">${esc(x.t)}${x.s ? `<span class="s">${esc(x.s)}</span>` : ""}</span>${x.r ? `<span class="r">${esc(x.r)}</span>` : ""}</li>`;
+    html += `<li class="it" role="option" data-i="${i}" aria-selected="${i === cmdkSel}"><span class="t"${x.s ? ' translate="no"' : ""}>${esc(x.t)}${x.s ? `<span class="s">${esc(x.s)}</span>` : ""}</span>${x.r ? `<span class="r">${esc(x.r)}</span>` : ""}</li>`;
   });
   cmdkList.innerHTML = html || `<li class="none">「${esc(cmdkQ.value)}」に当たるものはありません。</li>`;
   cmdkList.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });

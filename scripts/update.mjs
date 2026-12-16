@@ -58,7 +58,7 @@ export function createUpdater({ skillDir, regDir, autoOn, log }) {
       // GitHub の中身は「リポジトリ名-版」のフォルダ1つに入っている
       const tops = fs.readdirSync(path.join(tmp, "x")).filter(n => !n.startsWith("."));
       const dir = tops.length === 1 ? path.join(tmp, "x", tops[0]) : path.join(tmp, "x");
-      for (const f of ["install.sh", "VERSION", "SKILL.md", "scripts/server.mjs", "scripts/index.html", "scripts/start.sh"])
+      for (const f of ["install.sh", "VERSION", "SKILL.md", "scripts/server.mjs", "scripts/index.html", "scripts/english.js", "scripts/language.js", "scripts/start.sh"])
         if (!fs.existsSync(path.join(dir, f))) throw new Error(`中身がそろっていません（${f} が無い）`);
       if (readVersion(dir) !== ver) throw new Error(`中身の版（${readVersion(dir) || "なし"}）がリリース（${ver}）と合いません`);
       await run("sh", [path.join(dir, "install.sh")], { cwd: dir });

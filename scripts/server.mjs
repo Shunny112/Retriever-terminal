@@ -5,6 +5,7 @@
 // - 手元の git を10秒ごと、本番のサイトを30秒ごと、GitHub の PR と既定ブランチを60秒ごとに、読み取りだけで確かめる。
 // - 資料のフォルダ（.md / .html）を直すと、開いている画面がすぐに読み直す。
 // - このパソコンの中からだけ開ける（127.0.0.1 で待ち受け）。依存パッケージはなく、AI のトークンも使わない。
+import "./english.js";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -71,6 +72,10 @@ function macNotify(kind, title, body, key) {
     const k = key || kind + body, t = Date.now();
     if (noteSeen.get(k) > t - 60000) return false; // 同じ知らせを1分のうちに二度出さない
     noteSeen.set(k, t); if (noteSeen.size > 500) noteSeen.clear();
+  }
+  if (readPrefs().language === "en") {
+    if (title !== TITLE) title = retrieverTranslate(title);
+    if (kind !== "docs") body = retrieverTranslate(body || "");
   }
   console.log(`[${new Date().toLocaleTimeString("ja-JP")}] 通知: ${title} ／ ${body}`);
   // 文字はスクリプトに埋め込まず、引数で渡す（中身に " などがあっても壊れないように）
@@ -520,6 +525,7 @@ const isHex = v => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
 function cleanPrefs(src, base = {}) {
   const p = { ...base };
   if (!src || typeof src !== "object" || Array.isArray(src)) return p;
+  if (["ja", "en"].includes(src.language)) p.language = src.language;
   if (["light", "dark", "system"].includes(src.theme)) p.theme = src.theme;
   if (src.accent === "" || isHex(src.accent)) p.accent = src.accent.toLowerCase();
   if (["", "paper", "sky", "leaf", "fuji", "sakura"].includes(src.bg) || isHex(src.bg)) p.bg = src.bg.toLowerCase();
@@ -683,6 +689,10 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET") return json(200, view());
     if (req.method !== "POST" || !sameSite(req)) return json(403, { error: "forbidden" });
     await updater.check(true); return json(200, view());
+  }
+  if (u.pathname === "/english.js" || u.pathname === "/language.js") {
+    res.writeHead(200, { "content-type": TYPES[".js"], "cache-control": "no-store" });
+    return res.end(fs.readFileSync(path.join(here, u.pathname.slice(1))));
   }
   if (u.pathname === "/prefs" && req.method === "POST") {
     const json = (code, obj) => { res.writeHead(code, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(obj)); };

@@ -46,12 +46,20 @@ term.onTitleChange(s => send({ t: "title", s: String(s).slice(0, 200) }));
 let fitTimer = 0;
 new ResizeObserver(() => { clearTimeout(fitTimer); fitTimer = setTimeout(() => { try { fit.fit(); } catch {} }, 30); }).observe(document.getElementById("t"));
 
+window.setRetrieverLanguage = language => {
+  document.documentElement.lang = language === "en" ? "en" : "ja";
+};
+setRetrieverLanguage(window.retrieverLanguage);
 let ended = false;
 const dec = b64 => { const s = atob(b64), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; };
 window.T = {
   out(b64) { term.write(dec(b64)); },
   exit(code) {
     if (ended) return; ended = true;
+    if (document.documentElement.lang === "en") {
+      term.write(`\r\n\x1b[2m[Shell exited${code ? ` with code ${code}` : ""}. Press ⌘W to close this pane.]\x1b[0m\r\n`);
+      return;
+    }
     term.write(`\r\n\x1b[2m[シェルが終わりました${code ? `（終了コード ${code}）` : ""}。⌘W でこの面を閉じます]\x1b[0m\r\n`);
   },
   focus() { term.focus(); },

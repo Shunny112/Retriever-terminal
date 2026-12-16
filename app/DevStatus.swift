@@ -13,6 +13,17 @@
 import Cocoa
 import WebKit
 
+enum AppLanguage {
+  static let key = "retrieverLanguage"
+  static var code: String { UserDefaults.standard.string(forKey: key) == "en" ? "en" : "ja" }
+  static let changed = Notification.Name("RetrieverLanguageChanged")
+  static var script: WKUserScript {
+    WKUserScript(source: "window.retrieverLanguage = '\(code)';", injectionTime: .atDocumentStart, forMainFrameOnly: true)
+  }
+}
+
+private func localized(_ ja: String, _ en: String) -> String { AppLanguage.code == "en" ? en : ja }
+
 // ---- 色 ----
 enum Palette {
   static func c(_ r: Int, _ g: Int, _ b: Int, _ a: CGFloat = 1) -> NSColor { NSColor(srgbRed: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: a) }
@@ -56,13 +67,13 @@ enum Backend {
     let pipe = Pipe(); p.standardOutput = pipe; p.standardError = pipe
     try p.run(); p.waitUntilExit()
     let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-    if p.terminationStatus != 0 { throw Failure("うまく動きませんでした。", out) }
+    if p.terminationStatus != 0 { throw Failure(localized("うまく動きませんでした。", "The command failed."), out) }
     return out
   }
 
   static func needNode() throws {
     if (try? shell("command -v node", [])) == nil {
-      throw Failure("Node.js が入っていません。", "このアプリは Node.js（20 以上）を使います。https://nodejs.org/ から入れるか、Homebrew で brew install node を実行してから、もう一度開いてください。")
+      throw Failure(localized("Node.js が入っていません。", "Node.js is missing."), localized("このアプリは Node.js（20 以上）を使います。https://nodejs.org/ から入れるか、Homebrew で brew install node を実行してから、もう一度開いてください。", "Retriever requires Node.js 20 or later. Install it from https://nodejs.org/ or run brew install node with Homebrew, then reopen Retriever."))
     }
   }
 
@@ -70,14 +81,20 @@ enum Backend {
   static func ensureSkill() throws -> URL {
     let cands = [".agents/skills/dev-status-site", ".claude/skills/dev-status-site"].map { home.appendingPathComponent($0) }
     try needNode()
-    if let s = cands.first(where: { fm.fileExists(atPath: $0.appendingPathComponent("scripts/start.sh").path) }) { return s }
+    if let installed = cands.first(where: { fm.fileExists(atPath: $0.appendingPathComponent("scripts/start.sh").path) }) {
+      // 古いスキルを上書きせず、言語切り替えに対応した同梱版を使う。
+      if !fm.fileExists(atPath: installed.appendingPathComponent("scripts/language.js").path),
+         let bundled = Bundle.main.resourceURL?.appendingPathComponent("skill"),
+         fm.fileExists(atPath: bundled.appendingPathComponent("scripts/language.js").path) { return bundled }
+      return installed
+    }
     guard let bundled = Bundle.main.resourceURL?.appendingPathComponent("skill"),
           fm.fileExists(atPath: bundled.appendingPathComponent("install.sh").path) else {
-      throw Failure("スキルが見つかりません。", "スキルのフォルダで sh install.sh を実行してから、もう一度開いてください。")
+      throw Failure(localized("スキルが見つかりません。", "Skill not found."), localized("スキルのフォルダで sh install.sh を実行してから、もう一度開いてください。", "Run sh install.sh in the skill folder, then reopen Retriever."))
     }
     _ = try shell("sh \"$0\"", [bundled.appendingPathComponent("install.sh").path])
     guard let s = cands.first(where: { fm.fileExists(atPath: $0.appendingPathComponent("scripts/start.sh").path) }) else {
-      throw Failure("スキルを入れられませんでした。", "")
+      throw Failure(localized("スキルを入れられませんでした。", "Could not install the skill."), "")
     }
     return s
   }
@@ -90,7 +107,7 @@ enum Backend {
     guard let data = try? Data(contentsOf: info),
           let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
           let s = j["url"] as? String, let url = URL(string: s) else {
-      throw Failure("サイトを起動できませんでした。", out)
+      throw Failure(localized("サイトを起動できませんでした。", "Could not start the dashboard."), out)
     }
     return url
   }
@@ -229,32 +246,43 @@ enum TermPrefs {
 // ---- 設定の窓（⌘,）----
 final class SettingsController: NSWindowController, NSWindowDelegate {
   weak var main: MainController?
-  let translucent = NSButton(checkboxWithTitle: "窓を透かす（後ろの壁紙をぼかして見せる。少し重くなります）", target: nil, action: nil)
+  let translucent = NSButton(checkboxWithTitle: "", target: nil, action: nil)
   let fontPop = NSPopUpButton()
-  let optMeta = NSButton(checkboxWithTitle: "Option キーを Meta キーとして使う（シェルで ⌥B・⌥F などを使うとき）", target: nil, action: nil)
-  let themeBtn = NSButton(title: "見た目と色…", target: nil, action: nil)
-  let noteBtn = NSButton(title: "お知らせ…", target: nil, action: nil)
-  let verBtn = NSButton(title: "新しい版・自動の更新…", target: nil, action: nil)
+  let languagePop = NSPopUpButton()
+  private var headings: [(NSTextField, () -> String)] = []
+  let optMeta = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+  let themeBtn = NSButton(title: "", target: nil, action: nil)
+  let noteBtn = NSButton(title: "", target: nil, action: nil)
+  let verBtn = NSButton(title: "", target: nil, action: nil)
   let siteNote = NSTextField(wrappingLabelWithString: "")
 
   convenience init(main: MainController) {
     let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 10), styleMask: [.titled, .closable], backing: .buffered, defer: false)
-    w.title = "設定"; w.appearance = NSAppearance(named: .darkAqua); w.isReleasedWhenClosed = false
+    w.title = localized("設定", "Settings"); w.appearance = NSAppearance(named: .darkAqua); w.isReleasedWhenClosed = false
     self.init(window: w)
     self.main = main; w.delegate = self
-    func head(_ t: String) -> NSTextField { let l = NSTextField(labelWithString: t); l.font = .systemFont(ofSize: 13, weight: .semibold); return l }
+    func head(_ text: @autoclosure @escaping () -> String) -> NSTextField {
+      let label = NSTextField(labelWithString: text())
+      label.font = .systemFont(ofSize: 13, weight: .semibold)
+      headings.append((label, text))
+      return label
+    }
+    languagePop.addItems(withTitles: ["日本語", "English"])
+    languagePop.target = self; languagePop.action = #selector(languageChanged)
+    let languageRow = NSStackView(views: [head(localized("言語", "Language")), languagePop])
+    languageRow.spacing = 8
     translucent.target = self; translucent.action = #selector(changed)
     optMeta.target = self; optMeta.action = #selector(changed)
     fontPop.target = self; fontPop.action = #selector(changed)
-    fontPop.addItems(withTitles: TermPrefs.sizes.map { $0 == 12.5 ? "12.5（標準）" : String(format: "%g", $0) })
-    let fontRow = NSStackView(views: [NSTextField(labelWithString: "文字の大きさ"), fontPop]); fontRow.spacing = 8
+    fontPop.addItems(withTitles: TermPrefs.sizes.map { $0 == 12.5 ? localized("12.5（標準）", "12.5 (Default)") : String(format: "%g", $0) })
+    let fontRow = NSStackView(views: [head(localized("文字の大きさ", "Font size")), fontPop]); fontRow.spacing = 8
     for (b, sel) in [(themeBtn, #selector(openTheme)), (noteBtn, #selector(openNote)), (verBtn, #selector(openVer))] { b.target = self; b.action = sel; b.bezelStyle = .rounded }
     let siteRow = NSStackView(views: [themeBtn, noteBtn, verBtn]); siteRow.spacing = 8
     siteNote.font = .systemFont(ofSize: 11.5); siteNote.textColor = .secondaryLabelColor
     let stack = NSStackView(views: [
-      head("窓"), translucent,
-      head("ターミナル"), fontRow, optMeta,
-      head("サイト（すべてのプロジェクトで共通）"), siteRow, siteNote,
+      languageRow, head(localized("窓", "Window")), translucent,
+      head(localized("ターミナル", "Terminal")), fontRow, optMeta,
+      head(localized("サイト（すべてのプロジェクトで共通）", "Dashboard (all projects)")), siteRow, siteNote,
     ])
     stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 8
     stack.setCustomSpacing(18, after: translucent); stack.setCustomSpacing(18, after: optMeta)
@@ -271,13 +299,26 @@ final class SettingsController: NSWindowController, NSWindowDelegate {
   }
 
   // いまの値を画面に出す。サイトのボタンは、サイトの面があるときだけ押せる。
+  @objc func languageChanged() {
+    main?.setLanguage(languagePop.indexOfSelectedItem == 1 ? "en" : "ja")
+  }
+
   func refresh() {
+    window?.title = localized("設定", "Settings")
+    languagePop.selectItem(at: AppLanguage.code == "en" ? 1 : 0)
+    for (label, text) in headings { label.stringValue = text() }
+    if let index = TermPrefs.sizes.firstIndex(of: 12.5) { fontPop.item(at: index)?.title = localized("12.5（標準）", "12.5 (Default)") }
+    translucent.title = localized("窓を透かす（後ろの壁紙をぼかして見せる。少し重くなります）", "Blur the background (may slow down the app)")
+    optMeta.title = localized("Option キーを Meta キーとして使う（シェルで ⌥B・⌥F などを使うとき）", "Use Option as Meta for shell shortcuts such as ⌥B and ⌥F")
+    themeBtn.title = localized("見た目と色…", "Appearance…")
+    noteBtn.title = localized("お知らせ…", "Notifications…")
+    verBtn.title = localized("新しい版・自動の更新…", "Updates…")
     translucent.state = Palette.translucent ? .on : .off
     optMeta.state = TermPrefs.optionMeta ? .on : .off
     fontPop.selectItem(at: TermPrefs.sizes.firstIndex(of: TermPrefs.fontSize) ?? 2)
     let ok = main?.sitePane() != nil
     for b in [themeBtn, noteBtn, verBtn] { b.isEnabled = ok }
-    siteNote.stringValue = ok ? "見た目・お知らせ・自動の更新は、サイトの中の設定を開きます。どのプロジェクトで変えても、すべてに効きます。" : "サイトの面がないので開けません。プロジェクトのサイトを開いてから選んでください。"
+    siteNote.stringValue = ok ? localized("見た目・お知らせ・自動の更新は、サイトの中の設定を開きます。どのプロジェクトで変えても、すべてに効きます。", "Appearance, notifications, and automatic updates open in the dashboard. Changes apply to all projects.") : localized("サイトの面がないので開けません。プロジェクトのサイトを開いてから選んでください。", "Open a project dashboard to access these settings.")
   }
   func windowDidBecomeKey(_ notification: Notification) { refresh() }
 
@@ -315,11 +356,20 @@ final class GapSplit: NSSplitView {
 // 記号だけのボタン。上に乗ると明るくなる。
 final class IconButton: NSButton {
   var normal = Palette.faint
-  init(_ symbol: String, _ tip: String, size: CGFloat = 11.5, box: CGFloat = 22, target: AnyObject?, action: Selector) {
+  private let tipText: () -> String
+  @objc private func refreshTip(_ notification: Notification? = nil) {
+    let text = tipText()
+    toolTip = text
+    setAccessibilityLabel(text)
+  }
+  init(_ symbol: String, _ tip: @autoclosure @escaping () -> String, size: CGFloat = 11.5, box: CGFloat = 22, target: AnyObject?, action: Selector) {
+    tipText = tip
     super.init(frame: .zero)
-    image = NSImage(systemSymbolName: symbol, accessibilityDescription: tip)?.withSymbolConfiguration(.init(pointSize: size, weight: .regular))
+    image = NSImage(systemSymbolName: symbol, accessibilityDescription: tip())?.withSymbolConfiguration(.init(pointSize: size, weight: .regular))
     isBordered = false; imagePosition = .imageOnly; contentTintColor = normal
-    toolTip = tip; self.target = target; self.action = action
+    NotificationCenter.default.addObserver(self, selector: #selector(refreshTip(_:)), name: AppLanguage.changed, object: nil)
+    refreshTip()
+    self.target = target; self.action = action
     wantsLayer = true; layer?.cornerRadius = 5
     translatesAutoresizingMaskIntoConstraints = false
     widthAnchor.constraint(equalToConstant: box).isActive = true
@@ -349,23 +399,23 @@ final class PaneWeb: WKWebView {
     menu.removeAllItems()
     guard let p = pane, let o = p.owner else { return }
     o.focus(p)
-    menu.addItem(withTitle: "コピー", action: #selector(NSText.copy(_:)), keyEquivalent: "")
-    menu.addItem(withTitle: "ペースト", action: #selector(NSText.paste(_:)), keyEquivalent: "")
+    menu.addItem(withTitle: localized("コピー", "Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "")
+    menu.addItem(withTitle: localized("ペースト", "Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "")
     menu.addItem(.separator())
-    menu.addItem(ClosureItem(title: "ターミナルを右に開く") { o.openTerminal(beside: p) })
+    menu.addItem(ClosureItem(title: localized("ターミナルを右に開く", "Open Terminal on the Right")) { o.openTerminal(beside: p) })
     menu.addItem(.separator())
     let floating = o.isFloating(p)
     if !floating {
-      menu.addItem(ClosureItem(title: "右に分ける") { o.split(p, vertical: true) })
-      menu.addItem(ClosureItem(title: "左に分ける") { o.split(p, vertical: true, before: true) })
-      menu.addItem(ClosureItem(title: "下に分ける") { o.split(p, vertical: false) })
-      menu.addItem(ClosureItem(title: "上に分ける") { o.split(p, vertical: false, before: true) })
+      menu.addItem(ClosureItem(title: localized("右に分ける", "Split Right")) { o.split(p, vertical: true) })
+      menu.addItem(ClosureItem(title: localized("左に分ける", "Split Left")) { o.split(p, vertical: true, before: true) })
+      menu.addItem(ClosureItem(title: localized("下に分ける", "Split Down")) { o.split(p, vertical: false) })
+      menu.addItem(ClosureItem(title: localized("上に分ける", "Split Up")) { o.split(p, vertical: false, before: true) })
     }
-    menu.addItem(ClosureItem(title: floating ? "面を戻す" : "面を浮かせる") { o.float(p) })
-    if !floating { menu.addItem(ClosureItem(title: o.tabOf(p)?.zoomed === p ? "面を元に戻す" : "面を広げる") { o.toggleZoom(p) }) }
+    menu.addItem(ClosureItem(title: floating ? localized("面を戻す", "Dock Pane") : localized("面を浮かせる", "Float Pane")) { o.float(p) })
+    if !floating { menu.addItem(ClosureItem(title: o.tabOf(p)?.zoomed === p ? localized("面を元に戻す", "Restore Pane") : localized("面を広げる", "Maximize Pane")) { o.toggleZoom(p) }) }
     menu.addItem(.separator())
-    menu.addItem(ClosureItem(title: "面を閉じる") { o.close(p) })
-    if !p.isTerm { menu.addItem(ClosureItem(title: "読み直す") { p.reload() }) }
+    menu.addItem(ClosureItem(title: localized("面を閉じる", "Close Pane")) { o.close(p) })
+    if !p.isTerm { menu.addItem(ClosureItem(title: localized("読み直す", "Reload")) { p.reload() }) }
   }
 }
 
@@ -441,6 +491,7 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHan
     let cfg = WKWebViewConfiguration()
     cfg.preferences.setValue(true, forKey: "developerExtrasEnabled")
     cfg.userContentController.addUserScript(Pane.skin)
+    cfg.userContentController.addUserScript(AppLanguage.script)
     web = PaneWeb(frame: .zero, configuration: cfg)
     super.init(frame: .zero)
     web.pane = self
@@ -460,12 +511,12 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHan
     titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     icon.image = appIcon(14)
     buttons = [
-      IconButton("rectangle.split.2x1", "右に分ける（⌘D）", target: self, action: #selector(splitRight)),
-      IconButton("rectangle.split.1x2", "下に分ける（⇧⌘D）", target: self, action: #selector(splitDown)),
-      IconButton("terminal", "ターミナルを右に開く（⌘J）", target: self, action: #selector(openTerm)),
-      IconButton("square.on.square", "ブラウザで開く（⇧⌘O）", target: self, action: #selector(openBrowser)),
-      IconButton("arrow.up.left.and.arrow.down.right", "この面を広げる（⇧⌘↩）", size: 10.5, target: self, action: #selector(zoomMe)),
-      IconButton("xmark", "この面を閉じる（⌘W）", size: 10.5, target: self, action: #selector(closeMe)),
+      IconButton("rectangle.split.2x1", localized("右に分ける（⌘D）", "Split Right (⌘D)"), target: self, action: #selector(splitRight)),
+      IconButton("rectangle.split.1x2", localized("下に分ける（⇧⌘D）", "Split Down (⇧⌘D)"), target: self, action: #selector(splitDown)),
+      IconButton("terminal", localized("ターミナルを右に開く（⌘J）", "Open Terminal on the Right (⌘J)"), target: self, action: #selector(openTerm)),
+      IconButton("square.on.square", localized("ブラウザで開く（⇧⌘O）", "Open in Browser (⇧⌘O)"), target: self, action: #selector(openBrowser)),
+      IconButton("arrow.up.left.and.arrow.down.right", localized("この面を広げる（⇧⌘↩）", "Maximize Pane (⇧⌘↩)"), size: 10.5, target: self, action: #selector(zoomMe)),
+      IconButton("xmark", localized("この面を閉じる（⌘W）", "Close Pane (⌘W)"), size: 10.5, target: self, action: #selector(closeMe)),
     ]
     let row = NSStackView(views: buttons); row.spacing = 2; row.orientation = .horizontal
     for v in [icon, titleLabel, row, header, web, veil] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false }
@@ -501,6 +552,23 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHan
   @objc func zoomMe() { owner?.toggleZoom(self) }
   @objc func openBrowser() { if let u = web.url ?? baseURL, u.scheme == "http", Pane.isLocal(u) { NSWorkspace.shared.open(u) } }
 
+  func applyLanguage() {
+    let controller = web.configuration.userContentController
+    controller.removeAllUserScripts()
+    controller.addUserScript(Pane.skin)
+    controller.addUserScript(AppLanguage.script)
+    let code = AppLanguage.code
+    web.evaluateJavaScript("window.retrieverLanguage = '\(code)'; window.setRetrieverLanguage?.('\(code)');")
+    if let dir = termDir {
+      let name = URL(fileURLWithPath: dir).lastPathComponent
+      if title == "ターミナル — " + name || title == "Terminal — " + name {
+        setTitle(localized("ターミナル — ", "Terminal — ") + name)
+      }
+    } else if project == nil {
+      setTitle(localized("新しいタブ", "New Tab"))
+    }
+  }
+
   func setTitle(_ t: String) { titleLabel.stringValue = t; owner?.titlesChanged() }
 
   // ---- 開く ----
@@ -510,7 +578,7 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHan
     stopShell()
     self.project = project
     setTitle(URL(fileURLWithPath: project).lastPathComponent)
-    message("起動しています…", project.replacingOccurrences(of: Backend.home.path, with: "~"))
+    message(localized("起動しています…", "Starting…"), project.replacingOccurrences(of: Backend.home.path, with: "~"))
     DispatchQueue.global(qos: .userInitiated).async {
       do {
         let url = try Backend.start(project)
@@ -518,7 +586,7 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHan
       } catch let f as Backend.Failure {
         DispatchQueue.main.async { self.message(f.title, f.detail) }
       } catch {
-        DispatchQueue.main.async { self.message("起動できませんでした。", error.localizedDescription) }
+        DispatchQueue.main.async { self.message(localized("起動できませんでした。", "Could not start the dashboard."), error.localizedDescription) }
       }
     }
   }
@@ -532,7 +600,7 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHan
   // プロジェクトの一覧（新しいタブ・新しい面で出す）。文字で絞り込み、↑↓ と Enter で開く。
   func launcher() {
     stopShell()
-    project = nil; baseURL = nil; setTitle("新しいタブ")
+    project = nil; baseURL = nil; setTitle(localized("新しいタブ", "New Tab"))
     let list = Backend.projects()
     let rows = list.enumerated().map { i, p in
       "<li data-i=\"\(i)\" data-k=\"\(Backend.esc((p.title + " " + p.root).lowercased()))\"><a href=\"retriever://open?root=\(p.root.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")\"><b>\(Backend.esc(p.title))</b><span>\(Backend.esc(p.root.replacingOccurrences(of: Backend.home.path, with: "~")))</span><i class=\"\(p.running ? "on" : "")\">\(p.running ? "● 動いている" : "○ 止まっている")</i></a></li>"
@@ -564,6 +632,24 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHan
     function show() { const v = q.value.trim().toLowerCase(); const vis = items.filter(li => { const ok = !v || li.dataset.k.includes(v); li.hidden = !ok; return ok; }); sel = Math.min(sel, Math.max(0, vis.length - 1)); items.forEach(li => li.classList.remove("sel")); if (vis[sel]) { vis[sel].classList.add("sel"); vis[sel].scrollIntoView({ block: "nearest" }); } return vis; }
     q.addEventListener("input", () => { sel = 0; show(); });
     q.addEventListener("keydown", e => { const vis = show(); if (e.key === "ArrowDown") { sel = Math.min(sel + 1, vis.length - 1); show(); e.preventDefault(); } if (e.key === "ArrowUp") { sel = Math.max(sel - 1, 0); show(); e.preventDefault(); } if (e.key === "Enter" && vis[sel]) { location.href = vis[sel].querySelector("a").href; } });
+    window.setRetrieverLanguage = lang => {
+      document.documentElement.lang = lang;
+      const en = lang === 'en';
+      const update = (selector, ja, english) => {
+        const node = document.querySelector(selector);
+        if (node) node.textContent = en ? english : ja;
+      };
+      update('h1', 'プロジェクトを開く', 'Open a Project');
+      q.placeholder = en ? 'Filter by name or path' : '名前や場所で絞り込む';
+      update('.none', 'まだプロジェクトがありません。下の「フォルダを選ぶ」から足してください。', 'No projects yet. Choose a folder below to add one.');
+      update('.more a:first-child', 'フォルダを選ぶ…', 'Choose Folder…');
+      update('.more a:nth-child(2)', 'ターミナルを開く', 'Open Terminal');
+      update('.more span', '↑↓ 選ぶ · Enter 開く', '↑↓ Select · Enter Open');
+      for (const status of document.querySelectorAll('li a i')) {
+        status.textContent = status.classList.contains('on') ? (en ? '● Running' : '● 動いている') : (en ? '○ Stopped' : '○ 止まっている');
+      }
+    };
+    window.setRetrieverLanguage(window.retrieverLanguage);
     show(); q.focus();
     </script>
     """
@@ -590,8 +676,8 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHan
     var isDir: ObjCBool = false
     let d = FileManager.default.fileExists(atPath: dir, isDirectory: &isDir) && isDir.boolValue ? dir : Backend.home.path
     project = d; termDir = d; baseURL = nil
-    setTitle("ターミナル — " + URL(fileURLWithPath: d).lastPathComponent)
-    guard let page = Pane.termPage else { return message("ターミナルの画面が見つかりません。", "アプリを入れ直してください（app/term がアプリに入っていません）。") }
+    setTitle(localized("ターミナル — ", "Terminal — ") + URL(fileURLWithPath: d).lastPathComponent)
+    guard let page = Pane.termPage else { return message(localized("ターミナルの画面が見つかりません。", "Terminal resources are missing."), localized("アプリを入れ直してください（app/term がアプリに入っていません）。", "Reinstall Retriever. The app/term folder is missing from the app.")) }
     web.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
     owner?.save()
   }
@@ -619,7 +705,7 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHan
   private func startShell(cols: Int, rows: Int) {
     guard let dir = termDir else { return }
     guard let s = Shell(dir: dir, cols: cols, rows: rows) else {
-      queueOutput(Data("シェルを起動できませんでした。\r\n".utf8))
+      queueOutput(Data(localized("シェルを起動できませんでした。\r\n", "Could not start the shell.\r\n").utf8))
       return
     }
     s.onOutput = { [weak self] d in self?.queueOutput(d) }
@@ -645,15 +731,16 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHan
       case "in": if let d = body["d"] as? String { shell?.write(Data(d.utf8)) }
       case "bin": if let d = body["d"] as? String { shell?.write(Data(d.unicodeScalars.map { UInt8(truncatingIfNeeded: $0.value) })) }
       case "size": shell?.resize(cols: cols, rows: rows)
-      case "title": if let s = body["s"] as? String, let dir = termDir { setTitle(s.isEmpty ? "ターミナル — " + URL(fileURLWithPath: dir).lastPathComponent : s) }
+      case "title": if let s = body["s"] as? String, let dir = termDir { setTitle(s.isEmpty ? localized("ターミナル — ", "Terminal — ") + URL(fileURLWithPath: dir).lastPathComponent : s) }
       case "link": if let s = body["u"] as? String, let u = URL(string: s), ["http", "https"].contains(u.scheme ?? "") { NSWorkspace.shared.open(u) }
       default: break
       }
     } else if m.name == "retriever" {
       // 手元のサイト（127.0.0.1）の「ターミナル」ボタンから。開く場所は、この面のプロジェクト。
       // そのプロジェクトの Retriever のサーバー（server.json のポート）の画面からだけ受け付ける。手元で動いているほかのサイトからは開かない。
-      guard !isTerm, let u = url, u.scheme == "http", Pane.isLocal(u), t == "terminal", Pane.isDashboard(u, project: project) else { return }
-      owner?.openTerminal(beside: self)
+      guard !isTerm, let u = url, u.scheme == "http", Pane.isLocal(u), Pane.isDashboard(u, project: project) else { return }
+      if t == "terminal" { owner?.openTerminal(beside: self) }
+      if t == "language", let code = body["language"] as? String { owner?.setLanguage(code) }
     }
   }
 
@@ -706,7 +793,7 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHan
   }
 
   func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
-    let a = NSAlert(); a.messageText = message; a.addButton(withTitle: "OK"); a.addButton(withTitle: "やめる")
+    let a = NSAlert(); a.messageText = message; a.addButton(withTitle: "OK"); a.addButton(withTitle: localized("やめる", "Cancel"))
     if let w = window { a.beginSheetModal(for: w) { r in completionHandler(r == .alertFirstButtonReturn) } } else { completionHandler(a.runModal() == .alertFirstButtonReturn) }
   }
 
@@ -718,6 +805,9 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHan
 
   // 画面の中でプロジェクトを切り替えたときも、面の名前とプロジェクトを合わせる
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    // 読み込みの途中で設定が変わった場合も、表示中の言語をそろえる。
+    let code = AppLanguage.code
+    webView.evaluateJavaScript("if (window.retrieverLanguage !== '\(code)') { window.retrieverLanguage = '\(code)'; window.setRetrieverLanguage?.('\(code)'); }")
     guard let u = webView.url, u.scheme == "http", Pane.isLocal(u) else { return }
     baseURL = URL(string: "http://\(u.host!):\(u.port ?? 80)/")
     webView.evaluateJavaScript("typeof CONFIG === 'object' ? [CONFIG.title || '', CONFIG.root || ''] : null") { r, _ in
@@ -738,7 +828,7 @@ final class Tab {
   var zoomed: Pane?
   var zoomSlot: NSView?
   init() { root.isVertical = true; root.autoresizingMask = [.width, .height] }
-  var title: String { active?.title.isEmpty == false ? active!.title : (panes.first?.title ?? "新しいタブ") }
+  var title: String { active?.title.isEmpty == false ? active!.title : (panes.first?.title ?? localized("新しいタブ", "New Tab")) }
   // 追加順ではなく、分割ビューの並びで保存する。拡大中の面は元の位置で数える。
   var layout: [String] {
     func keys(_ view: NSView) -> [String] {
@@ -754,7 +844,7 @@ final class Tab {
 final class TabItem: NSView {
   let icon = NSImageView()
   let label = NSTextField(labelWithString: "")
-  let more = IconButton("ellipsis", "このタブの操作", size: 12, box: 22, target: nil, action: #selector(TabItem.showMenu))
+  let more = IconButton("ellipsis", localized("このタブの操作", "Tab Actions"), size: 12, box: 22, target: nil, action: #selector(TabItem.showMenu))
   let top = CALayer()   // 選んでいるタブの上のふち
   var on = false { didSet { paint() } }
   var hover = false { didSet { paint() } }
@@ -835,10 +925,10 @@ final class TabBar: NSView {
     strip.wantsLayer = true; strip.layer?.backgroundColor = Palette.strip.cgColor
     strip.layer?.cornerRadius = 11; strip.layer?.cornerCurve = .continuous
     addSubview(strip)
-    left = IconButton("square.on.square", "プロジェクトを選ぶ（⌘P）", size: 13, box: 28, target: owner, action: #selector(MainController.showLauncher))
+    left = IconButton("square.on.square", localized("プロジェクトを選ぶ（⌘P）", "Choose Project (⌘P)"), size: 13, box: 28, target: owner, action: #selector(MainController.showLauncher))
     right = [
-      IconButton("command", "なんでも探す（⌘K）", size: 13, box: 28, target: owner, action: #selector(MainController.openPalette)),
-      IconButton("plus", "新しいタブ（⌘T）", size: 14, box: 28, target: owner, action: #selector(MainController.newTabAction)),
+      IconButton("command", localized("なんでも探す（⌘K）", "Search Everything (⌘K)"), size: 13, box: 28, target: owner, action: #selector(MainController.openPalette)),
+      IconButton("plus", localized("新しいタブ（⌘T）", "New Tab (⌘T)"), size: 14, box: 28, target: owner, action: #selector(MainController.newTabAction)),
     ]
     for b in [left!] + right { b.normal = Palette.sub; b.contentTintColor = Palette.sub; b.translatesAutoresizingMaskIntoConstraints = true; b.frame.size = NSSize(width: 28, height: 26); addSubview(b) }
   }
@@ -923,6 +1013,16 @@ final class MainController: NSWindowController, NSWindowDelegate, NSMenuItemVali
     if let a = currentTab?.active, isSite(a) { return a }
     return currentTab?.panes.first(where: isSite) ?? tabs.lazy.flatMap { $0.panes }.first(where: isSite)
   }
+  func setLanguage(_ code: String) {
+    guard ["ja", "en"].contains(code), code != AppLanguage.code else { return }
+    UserDefaults.standard.set(code, forKey: AppLanguage.key)
+    for tab in tabs { for pane in tab.panes { pane.applyLanguage() } }
+    for panel in floats { panel.pane.applyLanguage() }
+    settings?.refresh()
+    NotificationCenter.default.post(name: AppLanguage.changed, object: nil)
+    (NSApp.delegate as? AppDelegate)?.buildMenu()
+  }
+
   var settings: SettingsController?
   @objc func openSettings() {
     if settings == nil { settings = SettingsController(main: self) }
@@ -1030,13 +1130,13 @@ final class MainController: NSWindowController, NSWindowDelegate, NSMenuItemVali
   func tabMenu(_ i: Int) -> NSMenu {
     let m = NSMenu()
     func add(_ t: String, _ f: @escaping () -> Void) { let it = ClosureItem(title: t, f); m.addItem(it) }
-    add("読み直す") { [weak self] in self?.selectTab(i); self?.currentTab?.active?.reload() }
-    add("ブラウザで開く") { [weak self] in self?.selectTab(i); self?.currentTab?.active?.openBrowser() }
+    add(localized("読み直す", "Reload")) { [weak self] in self?.selectTab(i); self?.currentTab?.active?.reload() }
+    add(localized("ブラウザで開く", "Open in Browser")) { [weak self] in self?.selectTab(i); self?.currentTab?.active?.openBrowser() }
     m.addItem(.separator())
-    add("右に分ける") { [weak self] in self?.selectTab(i); self?.splitRight() }
-    add("下に分ける") { [weak self] in self?.selectTab(i); self?.splitDown() }
+    add(localized("右に分ける", "Split Right")) { [weak self] in self?.selectTab(i); self?.splitRight() }
+    add(localized("下に分ける", "Split Down")) { [weak self] in self?.selectTab(i); self?.splitDown() }
     m.addItem(.separator())
-    add("タブを閉じる") { [weak self] in self?.closeTab(i) }
+    add(localized("タブを閉じる", "Close Tab")) { [weak self] in self?.closeTab(i) }
     return m
   }
 
@@ -1200,7 +1300,7 @@ final class MainController: NSWindowController, NSWindowDelegate, NSMenuItemVali
     guard let w = window else { return }
     let p = NSOpenPanel()
     p.canChooseDirectories = true; p.canChooseFiles = false; p.allowsMultipleSelection = false
-    p.message = "開発の様子を見たいプロジェクトのフォルダを選んでください"; p.prompt = "このフォルダを開く"
+    p.message = localized("開発の様子を見たいプロジェクトのフォルダを選んでください", "Choose a project folder to view its development status."); p.prompt = localized("このフォルダを開く", "Open Folder")
     p.beginSheetModal(for: w) { r in if r == .OK, let u = p.url { pane.open(u.path) } }
   }
 
@@ -1282,21 +1382,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     UserDefaults.standard.set(true, forKey: "dockAsked")
     guard let w = main.window else { return }
     let a = NSAlert()
-    a.messageText = "Retriever を Dock に置いておきますか？"
-    a.informativeText = "Dock に置くと、アプリを閉じたあとも Dock から開けます。追加すると、Dock が一瞬消えて戻ります。あとからでも「Retriever」メニューの「Dock に追加」で置けます。"
-    a.addButton(withTitle: "Dock に追加"); a.addButton(withTitle: "あとで")
+    a.messageText = localized("Retriever を Dock に置いておきますか？", "Keep Retriever in the Dock?")
+    a.informativeText = localized("Dock に置くと、アプリを閉じたあとも Dock から開けます。追加すると、Dock が一瞬消えて戻ります。あとからでも「Retriever」メニューの「Dock に追加」で置けます。", "Open Retriever from the Dock even after quitting. The Dock will restart briefly. You can also choose Keep in Dock from the Retriever menu later.")
+    a.addButton(withTitle: localized("Dock に追加", "Keep in Dock")); a.addButton(withTitle: localized("あとで", "Later"))
     a.beginSheetModal(for: w) { r in if r == .alertFirstButtonReturn { self.pinToDock() } }
   }
   @objc func pinToDockMenu() {
-    if !canPin { return message("アプリケーションフォルダに入れてから追加してください。", "Retriever.app を「アプリケーション」フォルダに移してから、もう一度選んでください。") }
-    if inDock { return message("もう Dock に入っています。", "") }
+    if !canPin { return message(localized("アプリケーションフォルダに入れてから追加してください。", "Move Retriever to Applications first."), localized("Retriever.app を「アプリケーション」フォルダに移してから、もう一度選んでください。", "Move Retriever.app to the Applications folder and try again.")) }
+    if inDock { return message(localized("もう Dock に入っています。", "Retriever is already in the Dock."), "") }
     pinToDock()
   }
   func pinToDock() {
     let url = Bundle.main.bundleURL.absoluteString
     let tile = "<dict><key>tile-data</key><dict><key>file-data</key><dict><key>_CFURLString</key><string>$0</string><key>_CFURLStringType</key><integer>15</integer></dict></dict></dict>"
     do { try Backend.shell("defaults write com.apple.dock persistent-apps -array-add \"\(tile)\" && killall Dock", [url]) }
-    catch { message("Dock に追加できませんでした。", "Dock の Retriever を右クリックして「オプション」→「Dock に追加」を選んでください。") }
+    catch { message(localized("Dock に追加できませんでした。", "Could not add Retriever to the Dock."), localized("Dock の Retriever を右クリックして「オプション」→「Dock に追加」を選んでください。", "Right-click Retriever in the Dock and choose Options → Keep in Dock.")) }
   }
   func message(_ title: String, _ text: String) {
     let a = NSAlert(); a.messageText = title; a.informativeText = text
@@ -1317,54 +1417,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       let i = NSMenuItem(title: title, action: sel, keyEquivalent: key); i.keyEquivalentModifierMask = mods; i.tag = tag; if let t = target { i.target = t }; menu.addItem(i)
     }
     let app = NSMenu()
-    item(app, "Retriever について", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), "")
-    item(app, "設定…", #selector(MainController.openSettings), ",", target: m)
-    item(app, "Dock に追加", #selector(pinToDockMenu), "", target: self)
+    item(app, localized("Retriever について", "About Retriever"), #selector(NSApplication.orderFrontStandardAboutPanel(_:)), "")
+    item(app, localized("設定…", "Settings…"), #selector(MainController.openSettings), ",", target: m)
+    item(app, localized("Dock に追加", "Keep in Dock"), #selector(pinToDockMenu), "", target: self)
     app.addItem(.separator())
-    item(app, "Retriever を隠す", #selector(NSApplication.hide(_:)), "h")
-    item(app, "ほかを隠す", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option])
+    item(app, localized("Retriever を隠す", "Hide Retriever"), #selector(NSApplication.hide(_:)), "h")
+    item(app, localized("ほかを隠す", "Hide Others"), #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option])
     app.addItem(.separator())
-    item(app, "Retriever を終了", #selector(NSApplication.terminate(_:)), "q")
-    let file = NSMenu(title: "ファイル")
-    item(file, "新しいタブ", #selector(MainController.newTabAction), "t", target: m)
-    item(file, "右に分ける", #selector(MainController.splitRight), "d", target: m)
-    item(file, "下に分ける", #selector(MainController.splitDown), "d", [.command, .shift], target: m)
-    item(file, "ターミナルを右に開く", #selector(MainController.openTerminalAction), "j", target: m)
+    item(app, localized("Retriever を終了", "Quit Retriever"), #selector(NSApplication.terminate(_:)), "q")
+    let file = NSMenu(title: localized("ファイル", "File"))
+    item(file, localized("新しいタブ", "New Tab"), #selector(MainController.newTabAction), "t", target: m)
+    item(file, localized("右に分ける", "Split Right"), #selector(MainController.splitRight), "d", target: m)
+    item(file, localized("下に分ける", "Split Down"), #selector(MainController.splitDown), "d", [.command, .shift], target: m)
+    item(file, localized("ターミナルを右に開く", "Open Terminal on the Right"), #selector(MainController.openTerminalAction), "j", target: m)
     file.addItem(.separator())
-    item(file, "プロジェクトを選ぶ…", #selector(MainController.showLauncher), "p", target: m)
-    item(file, "フォルダを選んで開く…", #selector(MainController.openFolder), "o", target: m)
-    item(file, "ブラウザで開く", #selector(MainController.openBrowser), "o", [.command, .shift], target: m)
+    item(file, localized("プロジェクトを選ぶ…", "Choose Project…"), #selector(MainController.showLauncher), "p", target: m)
+    item(file, localized("フォルダを選んで開く…", "Open Folder…"), #selector(MainController.openFolder), "o", target: m)
+    item(file, localized("ブラウザで開く", "Open in Browser"), #selector(MainController.openBrowser), "o", [.command, .shift], target: m)
     file.addItem(.separator())
-    item(file, "面を閉じる", #selector(MainController.closePane), "w", target: m)
-    item(file, "タブを閉じる", #selector(MainController.closeTabAction), "w", [.command, .shift], target: m)
-    let edit = NSMenu(title: "編集")
-    item(edit, "取り消す", Selector(("undo:")), "z")
-    item(edit, "やり直す", Selector(("redo:")), "z", [.command, .shift])
+    item(file, localized("面を閉じる", "Close Pane"), #selector(MainController.closePane), "w", target: m)
+    item(file, localized("タブを閉じる", "Close Tab"), #selector(MainController.closeTabAction), "w", [.command, .shift], target: m)
+    let edit = NSMenu(title: localized("編集", "Edit"))
+    item(edit, localized("取り消す", "Undo"), Selector(("undo:")), "z")
+    item(edit, localized("やり直す", "Redo"), Selector(("redo:")), "z", [.command, .shift])
     edit.addItem(.separator())
-    item(edit, "カット", #selector(NSText.cut(_:)), "x")
-    item(edit, "コピー", #selector(NSText.copy(_:)), "c")
-    item(edit, "ペースト", #selector(NSText.paste(_:)), "v")
-    item(edit, "すべてを選択", #selector(NSText.selectAll(_:)), "a")
-    let view = NSMenu(title: "表示")
-    item(view, "読み直す", #selector(MainController.reloadPane), "r", target: m)
-    item(view, "なんでも探す", #selector(MainController.openPalette), "k", target: m)
+    item(edit, localized("カット", "Cut"), #selector(NSText.cut(_:)), "x")
+    item(edit, localized("コピー", "Copy"), #selector(NSText.copy(_:)), "c")
+    item(edit, localized("ペースト", "Paste"), #selector(NSText.paste(_:)), "v")
+    item(edit, localized("すべてを選択", "Select All"), #selector(NSText.selectAll(_:)), "a")
+    let view = NSMenu(title: localized("表示", "View"))
+    item(view, localized("読み直す", "Reload"), #selector(MainController.reloadPane), "r", target: m)
+    item(view, localized("なんでも探す", "Search Everything"), #selector(MainController.openPalette), "k", target: m)
     view.addItem(.separator())
-    item(view, "次の面", #selector(MainController.nextPane), "]", target: m)
-    item(view, "前の面", #selector(MainController.prevPane), "[", target: m)
-    item(view, "面を広げる／戻す", #selector(MainController.zoomPane), "\r", [.command, .shift], target: m)
+    item(view, localized("次の面", "Next Pane"), #selector(MainController.nextPane), "]", target: m)
+    item(view, localized("前の面", "Previous Pane"), #selector(MainController.prevPane), "[", target: m)
+    item(view, localized("面を広げる／戻す", "Toggle Pane Zoom"), #selector(MainController.zoomPane), "\r", [.command, .shift], target: m)
     view.addItem(.separator())
-    item(view, "次のタブ", #selector(MainController.nextTab), "]", [.command, .shift], target: m)
-    item(view, "前のタブ", #selector(MainController.prevTab), "[", [.command, .shift], target: m)
+    item(view, localized("次のタブ", "Next Tab"), #selector(MainController.nextTab), "]", [.command, .shift], target: m)
+    item(view, localized("前のタブ", "Previous Tab"), #selector(MainController.prevTab), "[", [.command, .shift], target: m)
     view.addItem(.separator())
-    let tr = NSMenuItem(title: "窓を透かす", action: #selector(MainController.toggleTranslucent(_:)), keyEquivalent: "")
+    let tr = NSMenuItem(title: localized("窓を透かす", "Translucent Window"), action: #selector(MainController.toggleTranslucent(_:)), keyEquivalent: "")
     tr.target = m; tr.state = Palette.translucent ? .on : .off; view.addItem(tr)
-    item(view, "フルスクリーンにする", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])
-    let win = NSMenu(title: "ウインドウ")
-    item(win, "しまう", #selector(NSWindow.performMiniaturize(_:)), "m")
-    item(win, "拡大／縮小", #selector(NSWindow.performZoom(_:)), "")
+    item(view, localized("フルスクリーンにする", "Enter Full Screen"), #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])
+    let win = NSMenu(title: localized("ウインドウ", "Window"))
+    item(win, localized("しまう", "Minimize"), #selector(NSWindow.performMiniaturize(_:)), "m")
+    item(win, localized("拡大／縮小", "Zoom"), #selector(NSWindow.performZoom(_:)), "")
     win.addItem(.separator())
-    for i in 0..<9 { item(win, "タブ \(i + 1)", #selector(MainController.selectTabMenu(_:)), "\(i + 1)", target: m, tag: i) }
-    for (title, menu) in [("Retriever", app), ("ファイル", file), ("編集", edit), ("表示", view), ("ウインドウ", win)] {
+    for i in 0..<9 { item(win, localized("タブ \(i + 1)", "Tab \(i + 1)"), #selector(MainController.selectTabMenu(_:)), "\(i + 1)", target: m, tag: i) }
+    for (title, menu) in [("Retriever", app), (localized("ファイル", "File"), file), (localized("編集", "Edit"), edit), (localized("表示", "View"), view), (localized("ウインドウ", "Window"), win)] {
       let top = NSMenuItem(title: title, action: nil, keyEquivalent: ""); top.submenu = menu; bar.addItem(top)
     }
     NSApp.mainMenu = bar
