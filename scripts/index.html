@@ -32,6 +32,23 @@
 :root[data-bg] { --bg:color-mix(in srgb, var(--tint) 14%, #f4f4f5); --panel:color-mix(in srgb, var(--tint) 5%, #ffffff); --raise:color-mix(in srgb, var(--tint) 7%, #f7f7f8); --raise2:color-mix(in srgb, var(--tint) 12%, #ededf0);
   --glass:color-mix(in srgb, var(--bg) 85%, transparent); --glass2:color-mix(in srgb, var(--panel) 90%, transparent); --glass3:color-mix(in srgb, var(--panel) 97%, transparent); }
 :root[data-bg][data-theme="dark"] { --bg:color-mix(in srgb, var(--tint) 12%, #0f0f10); --panel:color-mix(in srgb, var(--tint) 9%, #161617); --raise:color-mix(in srgb, var(--tint) 10%, #1d1d1f); --raise2:color-mix(in srgb, var(--tint) 13%, #252528); }
+/* Mac アプリの中で開いたとき（アプリが data-skin="pane" を付ける）。アプリの面と同じ色・等幅の文字にそろえる。 */
+:root[data-skin="pane"] {
+  color-scheme: dark !important;
+  /* 地は透かして、アプリの窓のぼかしを見せる。重ねる面は白を薄く足すだけ。 */
+  --bg:transparent !important; --panel:rgba(255,255,255,.035) !important; --raise:rgba(255,255,255,.05) !important; --raise2:rgba(255,255,255,.08) !important;
+  --line:rgba(255,255,255,.075) !important; --line2:rgba(255,255,255,.13) !important;
+  --text:#e4e3e8 !important; --sub:#a3a1ab !important; --faint:#6f6d78 !important;
+  --sel:rgba(255,255,255,.08) !important; --hover:rgba(255,255,255,.045) !important; --fill:rgba(255,255,255,.055) !important; --fill2:rgba(255,255,255,.075) !important; --fill0:rgba(255,255,255,.02) !important;
+  --glass:rgba(18,22,34,.72) !important; --glass2:rgba(24,28,40,.9) !important; --glass3:rgba(30,34,46,.97) !important; --shadow:rgba(0,0,0,.5) !important;
+  --primary-fg:#111 !important; --axis:rgba(255,255,255,.3) !important;
+  --blue:#6ea0ff !important; --green:#48c369 !important; --yellow:#e5c07b !important; --bad:#ff6b6b !important;
+  --sans:"SF Mono",Menlo,"Hiragino Sans","Hiragino Kaku Gothic ProN",monospace !important;
+}
+:root[data-skin="pane"], :root[data-skin="pane"] body { background:transparent !important; }
+:root[data-skin="pane"] body { font-size:12.5px; letter-spacing:0; }
+:root[data-skin="pane"] .dochead { background:var(--glass) !important; -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px); }
+:root[data-skin="pane"] .viz { --s1:#6ea0ff; --s2:#ff8a5c; --s3:#48c369; }
 * { box-sizing:border-box; }
 [hidden] { display:none !important; }
 html { background:var(--bg); }
@@ -1268,7 +1285,8 @@ const themeMode = () => PREFS.theme || "light";
 function redraw() { if (lastState) { setSeries(lastState); drawBars(lastState); } if (lastSeries) { drawFigs(lastSeries); drawLine(lastSeries); } }
 function applyTheme() {
   const m = themeMode(), d = document.documentElement;
-  d.dataset.theme = m === "system" ? (darkMq.matches ? "dark" : "light") : m === "dark" ? "dark" : "light";
+  // アプリの中（data-skin）では、いつも暗い面の色にそろえる
+  d.dataset.theme = d.dataset.skin ? "dark" : m === "system" ? (darkMq.matches ? "dark" : "light") : m === "dark" ? "dark" : "light";
   const a = PREFS.accent;
   if (/^#[0-9a-f]{6}$/i.test(a || "")) d.style.setProperty("--accent", a); else d.style.removeProperty("--accent");
   const t = BGS.find(b => b[0] === PREFS.bg)?.[2] || (/^#[0-9a-f]{6}$/i.test(PREFS.bg || "") ? PREFS.bg : "");
