@@ -784,6 +784,9 @@ function loadDoc(why) {
   const url = docUrl(d);
   $("#frame").style.height = "400px"; // 前の資料の高さを持ち越さない
   $("#frame").src = url + "?t=" + Date.now();
+  // 資料から高さの知らせが届かないとき（資料の作りによる）は、画面いっぱいの高さにして、枠の中で読めるようにする
+  frameSized = false; clearTimeout(frameTimer);
+  frameTimer = setTimeout(() => { if (!frameSized) $("#frame").style.height = Math.max(600, innerHeight - 140) + "px"; }, 2500);
   $("#doctitle").textContent = d.title; $("#docpath").textContent = d.pin != null ? `${d.path}・必須の資料・更新 ${fmt(d.at)}` : `${d.f}・${d.cat}・更新 ${fmt(d.at)}`;
   $("#docopen").href = url; $("#docinfo").textContent = why || "";
   const pinned = d.pin != null || PINS.some(p => p.path === docPathFromRoot(d));
@@ -806,8 +809,10 @@ $("#docpin").onclick = async () => {
 $("#docq").addEventListener("input", fillDocs);
 $("#docold").addEventListener("change", fillDocs);
 // 資料は切り離した枠（sandbox）で開くので、中から高さを知らせてもらう（サーバーが資料の末尾に小さなスクリプトを足している）
+let frameSized = false, frameTimer = null;
 window.addEventListener("message", e => {
   if (e.source !== $("#frame").contentWindow || !e.data || typeof e.data.docHeight !== "number") return;
+  frameSized = true;
   $("#frame").style.height = Math.max(400, Math.min(Math.ceil(e.data.docHeight) + 24, 200000)) + "px";
 });
 pickDefault(); fillDocs(); if (allDocs().length) loadDoc();
