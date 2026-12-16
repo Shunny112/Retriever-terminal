@@ -187,7 +187,9 @@ body.side-off .pane { max-width:1480px; }
 #proj-msg.sub { color:var(--sub); }
 .notepop label { display:flex; align-items:center; gap:10px; padding:6px 9px; border-radius:8px; cursor:pointer; font-size:13px; }
 .notepop label:hover { background:var(--hover); }
-.notepop input[type=checkbox] { accent-color:var(--accent); width:15px; height:15px; }
+.notepop input[type=checkbox], .notepop input[type=radio] { accent-color:var(--accent); width:15px; height:15px; }
+#term-pick { width:20px; margin-left:-6px; }
+#term-pick svg { width:11px; height:11px; }
 .notepop .note-msg { font-size:12px; color:var(--sub); margin:6px 9px; line-height:1.6; }
 .notepop .note-msg.ng { color:var(--bad); }
 /* はじめの案内 */
@@ -500,6 +502,8 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
 <main class="main">
 <div class="topbar"><button type="button" class="searchbar" id="cmdk-open"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5l3 3"/></svg><span>画面・資料・プロジェクト・操作を探す…</span><kbd>⌘</kbd><kbd>K</kbd></button>
 <div class="tools">
+  <button type="button" class="ab" id="term-btn" hidden data-tip="このプロジェクトのフォルダをターミナルで開く" aria-label="ターミナルで開く"><svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M7 10l3 2.5L7 15M12.5 15H17"/></svg><span id="term-l">ターミナル</span></button>
+  <button type="button" class="ab icon" id="term-pick" hidden data-tip="開くアプリを選ぶ" aria-label="ターミナルのアプリを選ぶ" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
   <button type="button" class="ab" id="refresh" data-tip="git・本番・GitHub を今すぐ確かめる" aria-label="今すぐ確かめる"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v4.5h-4.5"/></svg><span id="refresh-l">確かめる</span></button>
   <button type="button" class="ab need" id="note-allow" hidden data-tip="お知らせはオンですが、このプロジェクトのページではまだ許可されていません">お知らせを許可</button>
   <button type="button" class="ab icon" id="note-btn" data-tip="お知らせ：オフ" aria-label="お知らせの設定" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 14 6 9"/><path d="M10 19a2 2 0 0 0 4 0"/></svg><span id="note-st" hidden>オフ</span></button>
@@ -612,6 +616,11 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
   <button type="button" class="ab" id="ver-btn" aria-haspopup="dialog" aria-expanded="false" data-tip="版と自動の更新"></button>
   <button type="button" class="ab" id="cmdk-open2" aria-label="操作（⌘K）">操作<span class="key"><kbd>⌘</kbd><kbd>K</kbd></span></button>
 </div>
+<div class="pop notepop" id="termpop" role="dialog" aria-label="ターミナルのアプリを選ぶ" hidden>
+  <div class="pop-h">ターミナルのアプリ<small>選ぶと、そのアプリでこのプロジェクトのフォルダを開きます。次からもこのアプリを使います</small></div>
+  <div id="term-list"></div>
+</div>
+
 <div class="pop notepop" id="notepop" role="dialog" aria-label="お知らせの設定" hidden>
   <div class="pop-h">お知らせ<small>このページを見ていないときに、通知で知らせます</small></div>
   <label><input type="checkbox" id="note-on"> <b>お知らせを受け取る</b></label>
@@ -1273,6 +1282,42 @@ function connect() {
 }
 connect();
 showTab((location.hash || "").slice(1) || localStorage.getItem(TAB_KEY) || "overview", false);
+// ターミナルで開く。Mac では入っているアプリで開く（▾ でアプリを選ぶ）。ほかでは、cd のコマンドをコピーする。
+const TERMS = CONFIG.term || [], termPop = $("#termpop");
+const termCur = () => TERMS.find(a => a.id === PREFS.terminal) || TERMS[0];
+function termSay(t) { const l = $("#term-l"); l.textContent = t; clearTimeout(termSay.t); termSay.t = setTimeout(() => { l.textContent = "ターミナル"; }, 2000); }
+async function openTerm(app) {
+  if (!TERMS.length) {
+    const q = "'" + CONFIG.root.replace(/'/g, "'\\''") + "'";
+    try { await navigator.clipboard.writeText("cd " + q); termSay("cd をコピーしました"); } catch { termSay("コピーできませんでした"); }
+    return;
+  }
+  const b = $("#term-btn"); b.disabled = true;
+  try {
+    const d = await (await fetch("/terminal", { method: "POST", headers: { "content-type": "application/json", "x-memo": "1" }, body: JSON.stringify(app ? { app } : {}) })).json();
+    if (d.ok) { if (app) PREFS.terminal = app; termSay(`${d.name} で開きました`); } else termSay(d.error || "開けませんでした");
+  } catch { termSay("開けませんでした"); }
+  b.disabled = false; termUi();
+}
+function termUi() {
+  const cur = termCur();
+  $("#term-btn").hidden = false;
+  $("#term-btn").dataset.tip = cur ? `このプロジェクトのフォルダを ${cur.name} で開く` : "このフォルダに移るコマンド（cd）をコピーする";
+  $("#term-pick").hidden = TERMS.length < 2;
+  $("#term-list").innerHTML = TERMS.map(a => `<label><input type="radio" name="term-app" value="${esc(a.id)}"${a === cur ? " checked" : ""}> ${esc(a.name)}</label>`).join("");
+  termPop.querySelectorAll("input").forEach(i => i.onclick = () => { closeTermPop(); openTerm(i.value); });
+}
+function openTermPop() {
+  const r = $("#term-pick").getBoundingClientRect(); termUi(); termPop.hidden = false;
+  termPop.style.left = Math.max(12, Math.min(r.right - termPop.offsetWidth, innerWidth - termPop.offsetWidth - 12)) + "px"; termPop.style.bottom = "auto"; termPop.style.top = (r.bottom + 8) + "px";
+  $("#term-pick").setAttribute("aria-expanded", "true"); termPop.querySelector("input:checked, input")?.focus();
+}
+function closeTermPop() { termPop.hidden = true; $("#term-pick").setAttribute("aria-expanded", "false"); }
+$("#term-btn").onclick = () => openTerm();
+$("#term-pick").onclick = () => termPop.hidden ? openTermPop() : closeTermPop();
+document.addEventListener("pointerdown", e => { if (!termPop.hidden && !termPop.contains(e.target) && !$("#term-pick").contains(e.target)) closeTermPop(); });
+termPop.addEventListener("keydown", e => { if (e.key === "Escape") { closeTermPop(); $("#term-pick").focus(); } });
+termUi();
 $("#refresh").onclick = async () => { const b = $("#refresh"), l = $("#refresh-l"); b.disabled = true; b.classList.add("spin"); l.textContent = "確かめています…"; try { await fetch("/refresh", { method: "POST" }); } catch {} setTimeout(() => { b.disabled = false; b.classList.remove("spin"); l.textContent = "確かめる"; }, 1500); };
 const SIDE_KEY = "side-off";
 function setSide(off) { document.body.classList.toggle("side-off", off); $("#side-open").hidden = !off; localStorage.setItem(SIDE_KEY, off ? "1" : ""); if (off) closePop(); }
@@ -1531,6 +1576,7 @@ function cmdkAll() {
   projData.list.filter(p => !p.current).forEach(p => items.push({ sec: "プロジェクト", t: p.title, s: shortPath(p.root), r: p.url ? "動いています" : "停止中・起動して開く", run: () => openProject(p.root) }));
   if (q) projData.candidates.forEach(c => items.push({ sec: "プロジェクト", t: c.title, s: shortPath(c.root), r: "追加して開く", run: () => openProject(c.root, true) }));
   const off = document.body.classList.contains("side-off");
+  items.push({ sec: "操作", t: "ターミナルで開く", r: termCur() ? termCur().name : "cd をコピー", run: () => openTerm() });
   items.push({ sec: "操作", t: "今すぐ確かめる", r: "git・本番・GitHub", run: () => $("#refresh").click() });
   items.push({ sec: "操作", t: off ? "左の一覧を出す" : "左の一覧を閉じる", r: "¥", run: () => setSide(!off) });
   const dark = document.documentElement.dataset.theme === "dark";

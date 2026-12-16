@@ -525,7 +525,16 @@ function cleanPrefs(src, base = {}) {
   if (typeof src.welcomedAt === "string" && src.welcomedAt.length < 40) p.welcomedAt = src.welcomedAt;
   // お知らせは、送られてきた項目だけを書き換える（古いタブが、ほかのタブで変えた項目を戻さないように）
   if (src.notify && typeof src.notify === "object") { p.notify = { ...(p.notify || {}) }; for (const k of NOTE_KINDS) if (typeof src.notify[k] === "boolean") p.notify[k] = src.notify[k]; }
+  if (TERM_APPS.some(a => a[0] === src.terminal)) p.terminal = src.terminal;
   return p;
+}
+// ターミナルで開く（Mac）。決まった一覧のうち、このパソコンに入っているアプリで、このプロジェクトのフォルダを開く。
+// 開く場所はいつもこのプロジェクトの一番上で、画面からは場所もアプリの場所も受け取らない（選べるのは一覧の名前だけ）。
+const TERM_APPS = [["terminal", "ターミナル", "Terminal.app"], ["iterm", "iTerm", "iTerm.app"], ["ghostty", "Ghostty", "Ghostty.app"], ["warp", "Warp", "Warp.app"], ["rex", "Rex", "Rex.app"]];
+function termApps() {
+  if (process.platform !== "darwin") return [];
+  const dirs = ["/Applications", path.join(os.homedir(), "Applications"), "/System/Applications/Utilities", "/Applications/Utilities"];
+  return TERM_APPS.map(([id, name, app]) => { const p = dirs.map(d => path.join(d, app)).find(f => fs.existsSync(f)); return p ? { id, name, path: p } : null; }).filter(Boolean);
 }
 function readPrefs() { try { return cleanPrefs(JSON.parse(fs.readFileSync(PREFS, "utf8"))); } catch { return {}; } }
 function savePrefs(patch) {
@@ -646,7 +655,7 @@ const updater = createUpdater({
   log: text => { log(text); macNotify("update", TITLE, text, "update|" + text); },
 });
 setTimeout(() => updater.check(), 60e3); setInterval(() => updater.check(), 6 * 3600e3);
-const pageConfig = () => JSON.stringify({ build: BUILD, version: readVersion(SKILL_DIR), macNotify: process.platform === "darwin", title: TITLE, root: ROOT, dataDir: path.relative(ROOT, DATA), docsDir: path.relative(ROOT, DOCS_DIR) || ".", docs: listDocs(), pins: listPins(), catOrder: CAT_ORDER, iv: IV }).replace(/</g, "\\u003c");
+const pageConfig = () => JSON.stringify({ build: BUILD, version: readVersion(SKILL_DIR), macNotify: process.platform === "darwin", term: termApps().map(({ id, name }) => ({ id, name })), title: TITLE, root: ROOT, dataDir: path.relative(ROOT, DATA), docsDir: path.relative(ROOT, DOCS_DIR) || ".", docs: listDocs(), pins: listPins(), catOrder: CAT_ORDER, iv: IV }).replace(/</g, "\\u003c");
 const server = http.createServer(async (req, res) => {
   // DNS rebinding 対策: Host が自分（127.0.0.1 か localhost の、このポート）でなければ何も返さない
   const host = req.headers.host || "";
@@ -697,6 +706,15 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   // フォルダを選ぶ: macOS はいつものフォルダ選択の画面を出す。ほかは画面の中の一覧（/dirs）を使う。
+  if (u.pathname === "/terminal" && req.method === "POST") {
+    const json = (code, obj) => { res.writeHead(code, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(obj)); };
+    if (!sameSite(req)) return json(403, { error: "forbidden" });
+    let body; try { body = JSON.parse((await readBody(req, 1024)) || "{}"); } catch { return json(400, { error: "bad body" }); }
+    const apps = termApps(); if (!apps.length) return json(200, { unsupported: true });
+    const want = String(body?.app || ""), pick = apps.find(a => a.id === want) || apps.find(a => a.id === readPrefs().terminal) || apps[0];
+    if (want && pick.id === want) savePrefs({ terminal: want });
+    return execFile("open", ["-a", pick.path, ROOT], { timeout: 15000 }, e => json(200, e ? { error: `${pick.name} で開けませんでした` } : { ok: true, app: pick.id, name: pick.name }));
+  }
   if (u.pathname === "/pick-folder" && req.method === "POST") {
     const json = (code, obj) => { res.writeHead(code, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(obj)); };
     if (!sameSite(req)) return json(403, { error: "forbidden" });
