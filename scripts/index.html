@@ -1282,11 +1282,14 @@ function connect() {
 }
 connect();
 showTab((location.hash || "").slice(1) || localStorage.getItem(TAB_KEY) || "overview", false);
-// ターミナルで開く。Mac では入っているアプリで開く（▾ でアプリを選ぶ）。ほかでは、cd のコマンドをコピーする。
+// ターミナルで開く。Retriever の Mac アプリの中では、この面の右にターミナルの面を開く。
+// ブラウザでは、Mac なら入っているアプリで開く（▾ でアプリを選ぶ）。ほかでは、cd のコマンドをコピーする。
 const TERMS = CONFIG.term || [], termPop = $("#termpop");
+const IN_APP = !!window.webkit?.messageHandlers?.retriever;
 const termCur = () => TERMS.find(a => a.id === PREFS.terminal) || TERMS[0];
 function termSay(t) { const l = $("#term-l"); l.textContent = t; clearTimeout(termSay.t); termSay.t = setTimeout(() => { l.textContent = "ターミナル"; }, 2000); }
 async function openTerm(app) {
+  if (IN_APP && !app) { window.webkit.messageHandlers.retriever.postMessage({ op: "terminal" }); return; }
   if (!TERMS.length) {
     const q = "'" + CONFIG.root.replace(/'/g, "'\\''") + "'";
     try { await navigator.clipboard.writeText("cd " + q); termSay("cd をコピーしました"); } catch { termSay("コピーできませんでした"); }
@@ -1302,7 +1305,7 @@ async function openTerm(app) {
 function termUi() {
   const cur = termCur();
   $("#term-btn").hidden = false;
-  $("#term-btn").dataset.tip = cur ? `このプロジェクトのフォルダを ${cur.name} で開く` : "このフォルダに移るコマンド（cd）をコピーする";
+  $("#term-btn").dataset.tip = IN_APP ? "この面の右にターミナルを開く（⌃`）" : cur ? `このプロジェクトのフォルダを ${cur.name} で開く` : "このフォルダに移るコマンド（cd）をコピーする";
   $("#term-pick").hidden = TERMS.length < 2;
   $("#term-list").innerHTML = TERMS.map(a => `<label><input type="radio" name="term-app" value="${esc(a.id)}"${a === cur ? " checked" : ""}> ${esc(a.name)}</label>`).join("");
   termPop.querySelectorAll("input").forEach(i => i.onclick = () => { closeTermPop(); openTerm(i.value); });
@@ -1576,7 +1579,7 @@ function cmdkAll() {
   projData.list.filter(p => !p.current).forEach(p => items.push({ sec: "プロジェクト", t: p.title, s: shortPath(p.root), r: p.url ? "動いています" : "停止中・起動して開く", run: () => openProject(p.root) }));
   if (q) projData.candidates.forEach(c => items.push({ sec: "プロジェクト", t: c.title, s: shortPath(c.root), r: "追加して開く", run: () => openProject(c.root, true) }));
   const off = document.body.classList.contains("side-off");
-  items.push({ sec: "操作", t: "ターミナルで開く", r: termCur() ? termCur().name : "cd をコピー", run: () => openTerm() });
+  items.push({ sec: "操作", t: "ターミナルで開く", r: IN_APP ? "この面の右に" : termCur() ? termCur().name : "cd をコピー", run: () => openTerm() });
   items.push({ sec: "操作", t: "今すぐ確かめる", r: "git・本番・GitHub", run: () => $("#refresh").click() });
   items.push({ sec: "操作", t: off ? "左の一覧を出す" : "左の一覧を閉じる", r: "¥", run: () => setSide(!off) });
   const dark = document.documentElement.dataset.theme === "dark";
