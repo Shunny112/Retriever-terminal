@@ -2,7 +2,7 @@
 <html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>開発の現状（ローカル）</title>
-<script>document.documentElement.dataset.theme = localStorage.getItem("theme") === "dark" ? "dark" : "light";</script>
+<script>(function(){var d=document.documentElement,m=localStorage.getItem("theme")||"light",a=localStorage.getItem("accent");d.dataset.theme=m==="system"?(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"):(m==="dark"?"dark":"light");if(/^#[0-9a-f]{6}$/i.test(a||""))d.style.setProperty("--accent",a);})();</script>
 <style>
 /* 暗い地に細い線。選んでいる行は少し明るい地にする。キーの印は小さな角丸の札。 */
 :root {
@@ -13,7 +13,7 @@
   --text:#1c1c1e; --sub:#626268; --faint:#929298;
   --sel:rgba(0,0,0,.065); --hover:rgba(0,0,0,.035); --fill:rgba(0,0,0,.05); --fill2:rgba(0,0,0,.06); --fill0:rgba(0,0,0,.015);
   --glass:rgba(244,244,245,.85); --glass2:rgba(255,255,255,.9); --glass3:rgba(255,255,255,.97); --shadow:rgba(0,0,0,.16);
-  --primary-fg:#fff; --on-fg:#d63c3c; --axis:rgba(0,0,0,.35);
+  --primary-fg:#fff; --axis:rgba(0,0,0,.35);
   --accent:#ef4f4f; --blue:#1769e0; --green:#1f8f4e; --yellow:#b7791f; --bad:#d63c3c;
   --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Hiragino Sans","Noto Sans JP",sans-serif; --mono:"SF Mono",Menlo,"JetBrains Mono",monospace;
   --side:240px; --top:56px; --bar:40px;
@@ -25,7 +25,7 @@
   --text:#ececec; --sub:#9a9a9e; --faint:#66666b;
   --sel:rgba(255,255,255,.09); --hover:rgba(255,255,255,.05); --fill:rgba(255,255,255,.06); --fill2:rgba(255,255,255,.08); --fill0:rgba(255,255,255,.02);
   --glass:rgba(15,15,16,.82); --glass2:rgba(22,22,23,.9); --glass3:rgba(29,29,31,.97); --shadow:rgba(0,0,0,.55);
-  --primary-fg:#111; --on-fg:#ffb3b3; --axis:rgba(255,255,255,.3);
+  --primary-fg:#111; --axis:rgba(255,255,255,.3);
   --accent:#ff6363; --blue:#5aa9ff; --green:#59d185; --yellow:#f3c34f; --bad:#ff6b6b;
 }
 * { box-sizing:border-box; }
@@ -48,7 +48,7 @@ kbd { display:inline-block; min-width:18px; text-align:center; font-family:var(-
 .btn:hover { background:var(--raise2); text-decoration:none; }
 .btn:disabled { opacity:.35; cursor:default; background:var(--raise); }
 .btn.primary { background:var(--text); border-color:var(--text); color:var(--primary-fg); }
-.btn.on { background:rgba(255,99,99,.14); border-color:rgba(255,99,99,.4); color:var(--on-fg); }
+.btn.on { background:color-mix(in srgb, var(--accent) 14%, transparent); border-color:color-mix(in srgb, var(--accent) 40%, transparent); color:color-mix(in srgb, var(--accent) 80%, var(--text)); }
 .dot { display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--faint); flex:none; }
 .dot.on { background:var(--green); }
 .ico { display:inline-grid; place-items:center; width:22px; height:22px; border-radius:6px; background:var(--fill); flex:none; }
@@ -70,7 +70,7 @@ kbd { display:inline-block; min-width:18px; text-align:center; font-family:var(-
 .nav button { display:flex; align-items:center; gap:9px; padding:5px 8px; border:0; border-radius:8px; background:none; color:var(--sub); cursor:pointer; text-align:left; font-size:13.5px; }
 .nav button:hover { background:var(--hover); color:var(--text); }
 .nav button[aria-selected="true"] { background:var(--sel); color:var(--text); }
-.nav button[aria-selected="true"] .ico { background:rgba(255,99,99,.16); color:var(--accent); }
+.nav button[aria-selected="true"] .ico { background:color-mix(in srgb, var(--accent) 16%, transparent); color:var(--accent); }
 .nav .lab { flex:1; }
 .nav .n { font-size:11.5px; color:var(--faint); font-variant-numeric:tabular-nums; }
 .nav .n.bad { color:var(--bad); }
@@ -161,6 +161,21 @@ body.side-off .pane { max-width:1480px; }
 .notepop input[type=checkbox] { accent-color:var(--accent); width:15px; height:15px; }
 .notepop .note-msg { font-size:12px; color:var(--sub); margin:6px 9px; line-height:1.6; }
 .notepop .note-msg.ng { color:var(--bad); }
+/* 見た目と色の窓 */
+.themepop { width:min(320px, calc(100vw - 24px)); }
+.seg3 { display:grid; grid-template-columns:repeat(3, 1fr); gap:2px; margin:4px 8px 10px; padding:2px; border-radius:9px; background:var(--fill); }
+.seg3 button { border:0; background:none; padding:6px 0; border-radius:7px; font:inherit; font-size:12.5px; color:var(--sub); cursor:pointer; }
+.seg3 button:hover { color:var(--text); }
+.seg3 button[aria-pressed="true"] { background:var(--panel); color:var(--text); box-shadow:0 1px 3px var(--shadow); }
+.swatches { display:grid; grid-template-columns:repeat(10, 1fr); gap:6px; margin:6px 9px 8px; }
+.swatches button { position:relative; aspect-ratio:1; border:0; border-radius:50%; background:var(--c); cursor:pointer; }
+.swatches button:hover { transform:scale(1.08); }
+.swatches button[aria-pressed="true"] { box-shadow:0 0 0 2px var(--panel), 0 0 0 4px var(--c); }
+.swatches .custom { background:conic-gradient(#ef4f4f, #f3c34f, #28a35a, #2f7ae5, #8b5cf6, #e0559b, #ef4f4f); }
+.swatches .custom input { position:absolute; inset:0; opacity:0; cursor:pointer; width:100%; height:100%; }
+.theme-note { font-size:12px; color:var(--sub); margin:2px 9px 6px; }
+.theme-note button { border:0; background:none; padding:0; font:inherit; color:var(--blue); cursor:pointer; }
+#theme-ico-dot { width:15px; height:15px; border-radius:50%; background:var(--accent); box-shadow:0 0 0 1.5px var(--panel), 0 0 0 2.5px var(--line2); }
 
 /* ---- コマンドの窓（⌘K） ---- */
 .cmdk { position:fixed; inset:0; z-index:50; background:rgba(0,0,0,.45); display:flex; justify-content:center; align-items:flex-start; padding-top:12vh; }
@@ -395,7 +410,7 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
 <div class="tools">
   <button type="button" class="ab" id="refresh" data-tip="git・本番・GitHub を今すぐ確かめる" aria-label="今すぐ確かめる"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v4.5h-4.5"/></svg><span id="refresh-l">確かめる</span></button>
   <button type="button" class="ab icon" id="note-btn" data-tip="お知らせ：オフ" aria-label="お知らせの設定" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 14 6 9"/><path d="M10 19a2 2 0 0 0 4 0"/></svg><span id="note-st" hidden>オフ</span></button>
-  <button type="button" class="ab icon" id="theme-btn" data-tip="ダークにする" aria-label="ライト・ダークを切り替える"><svg viewBox="0 0 24 24" id="theme-ico"></svg></button>
+  <button type="button" class="ab icon" id="theme-btn" data-tip="見た目と色" aria-label="見た目と色を変える" aria-haspopup="dialog" aria-expanded="false"><span id="theme-ico-dot"></span></button>
 </div></div>
 
 <section class="pane" data-pane="overview">
@@ -515,6 +530,14 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
   </div>
   <p class="note-msg" id="note-msg"></p>
   <div class="pop-foot"><button type="button" class="btn" id="note-test">試しに1件出す</button></div>
+</div>
+
+<div class="pop themepop" id="themepop" role="dialog" aria-label="見た目と色" hidden>
+  <div class="pop-h">見た目</div>
+  <div class="seg3" id="theme-mode"><button type="button" data-m="light">ライト</button><button type="button" data-m="dark">ダーク</button><button type="button" data-m="system">Mac と同じ</button></div>
+  <div class="pop-h">色<small>選んでいる所や印の色</small></div>
+  <div class="swatches" id="swatches"></div>
+  <p class="theme-note"><span id="theme-cur"></span>　<button type="button" id="accent-reset">はじめの色に戻す</button></p>
 </div>
 
 <div class="cmdk" id="cmdk" hidden><div class="cmdk-box" role="dialog" aria-label="なんでも探す">
@@ -1092,21 +1115,46 @@ function setSide(off) { document.body.classList.toggle("side-off", off); $("#sid
 $("#side-close").onclick = () => { setSide(true); $("#side-open").focus(); };
 $("#side-open").onclick = () => { setSide(false); $("#side-close").focus(); };
 setSide(localStorage.getItem(SIDE_KEY) === "1");
-// ---- ライト・ダーク ----
-// 初めはライト。選んだほうを覚えておく（どのプロジェクトでも同じ）。
-function setTheme(t) {
-  document.documentElement.dataset.theme = t; localStorage.setItem("theme", t);
-  themeIco();
-  if (lastState) { setSeries(lastState); drawBars(lastState); } if (lastSeries) { drawFigs(lastSeries); drawLine(lastSeries); }
+// ---- 見た目と色 ----
+// 見た目はライト（初め）・ダーク・Mac に合わせる。色は選んでいる所や印の色。どちらも覚えておき、どのプロジェクトでも同じにする。
+const COLORS = [["赤", "#ef4f4f"], ["橙", "#f07a2a"], ["黄", "#d9a01c"], ["緑", "#28a35a"], ["青", "#2f7ae5"], ["藍", "#5b5bd6"], ["紫", "#8b5cf6"], ["桃", "#e0559b"], ["灰", "#6b6b73"]];
+const darkMq = matchMedia("(prefers-color-scheme: dark)"), themePop = $("#themepop");
+const themeMode = () => localStorage.getItem("theme") || "light";
+function redraw() { if (lastState) { setSeries(lastState); drawBars(lastState); } if (lastSeries) { drawFigs(lastSeries); drawLine(lastSeries); } }
+function applyTheme() {
+  const m = themeMode(), d = document.documentElement;
+  d.dataset.theme = m === "system" ? (darkMq.matches ? "dark" : "light") : m === "dark" ? "dark" : "light";
+  const a = localStorage.getItem("accent");
+  if (/^#[0-9a-f]{6}$/i.test(a || "")) d.style.setProperty("--accent", a); else d.style.removeProperty("--accent");
+  themeUi(); redraw();
 }
-$("#theme-btn").onclick = () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
-// ボタンには「押すとなる方」の印を出す（ライトのときは月、ダークのときは太陽）
-function themeIco() {
-  const dark = document.documentElement.dataset.theme === "dark";
-  $("#theme-ico").innerHTML = dark ? '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4"/>' : '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>';
-  $("#theme-btn").dataset.tip = dark ? "ライトにする" : "ダークにする";
+function setTheme(m) { localStorage.setItem("theme", m); applyTheme(); }
+function setAccent(c) { if (c) localStorage.setItem("accent", c); else localStorage.removeItem("accent"); applyTheme(); }
+darkMq.addEventListener("change", () => { if (themeMode() === "system") applyTheme(); });
+function themeUi() {
+  const m = themeMode(), a = (localStorage.getItem("accent") || "").toLowerCase();
+  $("#theme-mode").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.m === m)));
+  const known = COLORS.find(c => c[1] === a);
+  $("#swatches").innerHTML = COLORS.map(([n, c]) => `<button type="button" style="--c:${c}" data-c="${c}" title="${n}" aria-label="${n}" aria-pressed="${c === a}"></button>`).join("")
+    + `<button type="button" class="custom" title="好きな色を選ぶ" aria-label="好きな色を選ぶ" aria-pressed="${!!a && !known}" style="--c:${a || "#888"}"><input type="color" id="accent-pick" value="${a || "#ef4f4f"}"></button>`;
+  $("#theme-cur").textContent = !a ? "いまは、はじめの色です。" : known ? `いまは「${known[0]}」です。` : `いまは ${a} です。`;
+  $("#accent-reset").hidden = !a;
 }
-themeIco();
+$("#theme-mode").onclick = e => { const b = e.target.closest("button"); if (b) setTheme(b.dataset.m); };
+$("#swatches").onclick = e => { const b = e.target.closest("button[data-c]"); if (b) setAccent(b.dataset.c); };
+// 好きな色：動かしている間も色を変え、離したら覚える
+$("#swatches").addEventListener("input", e => { if (e.target.id === "accent-pick") document.documentElement.style.setProperty("--accent", e.target.value); });
+$("#swatches").addEventListener("change", e => { if (e.target.id === "accent-pick") setAccent(e.target.value.toLowerCase()); });
+$("#accent-reset").onclick = () => setAccent("");
+function openTheme() {
+  const r = $("#theme-btn").getBoundingClientRect(); themeUi(); themePop.hidden = false;
+  themePop.style.left = Math.max(12, Math.min(r.right - themePop.offsetWidth, innerWidth - themePop.offsetWidth - 12)) + "px"; themePop.style.top = (r.bottom + 8) + "px";
+  $("#theme-btn").setAttribute("aria-expanded", "true"); $("#theme-mode [aria-pressed=true]")?.focus();
+}
+function closeTheme() { themePop.hidden = true; $("#theme-btn").setAttribute("aria-expanded", "false"); }
+$("#theme-btn").onclick = () => themePop.hidden ? openTheme() : closeTheme();
+document.addEventListener("pointerdown", e => { if (!themePop.hidden && !themePop.contains(e.target) && !$("#theme-btn").contains(e.target)) closeTheme(); });
+themeUi();
 // ---- お知らせ（デスクトップ通知） ----
 // ブラウザの通知を使う。同じ知らせは tag で1つにまとまるので、タブを2つ開いていても二重に出ない。
 const NOTE_KEY = "notify:" + CONFIG.root, canNote = "Notification" in window;
@@ -1176,6 +1224,7 @@ function cmdkAll() {
   items.push({ sec: "操作", t: off ? "左の一覧を出す" : "左の一覧を閉じる", r: "¥", run: () => setSide(!off) });
   const dark = document.documentElement.dataset.theme === "dark";
   items.push({ sec: "操作", t: dark ? "ライトモードにする" : "ダークモードにする", run: () => setTheme(dark ? "light" : "dark") });
+  items.push({ sec: "操作", t: "見た目と色を変える", r: "好きな色を選ぶ", run: () => openTheme() });
   items.push({ sec: "操作", t: "プロジェクトを追加する", run: () => { openPop(); showAdd(); } });
   items.push({ sec: "操作", t: "メモを書く", r: "6", run: () => { showTab("memo"); memoEl.focus(); } });
   if (typeof openNote === "function") items.push({ sec: "操作", t: "お知らせの設定", run: () => openNote() });
@@ -1213,6 +1262,7 @@ document.addEventListener("keydown", e => {
   if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
   if (e.key === "Escape" && !pop.hidden) { closePop(); projBtn.focus(); return; }
   if (e.key === "Escape" && !notePop.hidden) { closeNote(); $("#note-btn").focus(); return; }
+  if (e.key === "Escape" && !themePop.hidden) { closeTheme(); $("#theme-btn").focus(); return; }
   const t = e.target;
   if (t.closest && t.closest("input, textarea, select, [contenteditable]")) { if (e.key === "Escape" && t.id === "docq") t.blur(); return; }
   const tabs = [...document.querySelectorAll(".tabs button")];
