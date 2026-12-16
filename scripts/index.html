@@ -782,6 +782,7 @@ function pickDefault() {
 function loadDoc(why) {
   const d = allDocs().find(x => x.f === docCur); if (!d) return;
   const url = docUrl(d);
+  $("#frame").style.height = "400px"; // 前の資料の高さを持ち越さない
   $("#frame").src = url + "?t=" + Date.now();
   $("#doctitle").textContent = d.title; $("#docpath").textContent = d.pin != null ? `${d.path}・必須の資料・更新 ${fmt(d.at)}` : `${d.f}・${d.cat}・更新 ${fmt(d.at)}`;
   $("#docopen").href = url; $("#docinfo").textContent = why || "";
@@ -805,7 +806,10 @@ $("#docpin").onclick = async () => {
 $("#docq").addEventListener("input", fillDocs);
 $("#docold").addEventListener("change", fillDocs);
 // 資料は切り離した枠（sandbox）で開くので、中から高さを知らせてもらう（サーバーが資料の末尾に小さなスクリプトを足している）
-window.addEventListener("message", e => { if (e.source === $("#frame").contentWindow && e.data && typeof e.data.docHeight === "number") $("#frame").style.height = Math.max(400, Math.min(e.data.docHeight + 20, 200000)) + "px"; });
+window.addEventListener("message", e => {
+  if (e.source !== $("#frame").contentWindow || !e.data || typeof e.data.docHeight !== "number") return;
+  $("#frame").style.height = Math.max(400, Math.min(Math.ceil(e.data.docHeight) + 24, 200000)) + "px";
+});
 pickDefault(); fillDocs(); if (allDocs().length) loadDoc();
 
 // 自動更新

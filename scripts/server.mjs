@@ -529,7 +529,10 @@ async function startProject(root) {
 // 資料（プロジェクトの中の .md / .html）は、サイトとは別の扱い（sandbox）で配る。
 // 資料の中のスクリプトは図を描くなどには使えるが、このサイトのメモ・フォルダ一覧・プロジェクトの起動などは呼び出せない。
 const DOC_HEADERS = { "content-security-policy": "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox", "x-content-type-options": "nosniff", "cache-control": "no-store" };
-const HEIGHT_JS = '<script>(function(){function s(){try{parent.postMessage({docHeight:document.documentElement.scrollHeight},"*")}catch(e){}}addEventListener("load",s);if(window.ResizeObserver)new ResizeObserver(s).observe(document.documentElement);s()})();</script>';
+// 中身そのものの高さを測る（枠の高さを含む documentElement.scrollHeight を使うと、枠を高くするたびに高さが増え続ける）
+// 印刷用に余白をゼロにしている資料は、画面の枠に文字や図が貼り付いてはみ出すので、そのときだけ画面用の余白を足す。
+// 横に長い表や図は、枠からはみ出さずに横に動かして見られるようにする。
+const HEIGHT_JS = '<script>(function(){try{var b=document.body,cs=b&&getComputedStyle(b);if(cs&&parseFloat(cs.paddingLeft)+parseFloat(cs.marginLeft)<8){b.style.padding="20px 26px";b.style.boxSizing="border-box"}document.documentElement.style.overflowX="auto";var st=document.createElement("style");st.textContent="img,svg,video,canvas{max-width:100%;height:auto}pre{overflow-x:auto}";document.head&&document.head.appendChild(st)}catch(e){}var last=0;function h(){var b=document.body,d=document.documentElement;if(!b)return 0;var r=b.getBoundingClientRect(),cs=getComputedStyle(b);return Math.ceil(r.bottom+(window.scrollY||0)+parseFloat(cs.marginBottom||0)+parseFloat(getComputedStyle(d).paddingBottom||0))}function s(){var v=h();if(v&&Math.abs(v-last)>2){last=v;try{parent.postMessage({docHeight:v},"*")}catch(e){}}}addEventListener("load",s);if(window.ResizeObserver&&document.body)new ResizeObserver(s).observe(document.body);setTimeout(s,0)})();</script>';
 function sendDoc(res, ext, buf, isMd, rel) {
   if (isMd) { res.writeHead(200, { ...DOC_HEADERS, "content-type": TYPES[".html"] }); return res.end(md2html(buf.toString("utf8"), rel) + HEIGHT_JS); }
   if (ext === ".html" || ext === ".htm") { res.writeHead(200, { ...DOC_HEADERS, "content-type": TYPES[ext] }); return res.end(Buffer.concat([buf, Buffer.from(HEIGHT_JS)])); }
