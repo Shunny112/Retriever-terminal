@@ -382,7 +382,7 @@ final class SidebarRow: NSView {
   override func mouseDown(with e: NSEvent) { hover = false; onClick() }
 }
 
-final class SettingsController: NSWindowController, NSWindowDelegate, NSSearchFieldDelegate {
+final class SettingsController: NSWindowController, NSWindowDelegate, NSTextFieldDelegate {
   weak var main: MainController?
   struct Section { let key: String; let title: String; let icon: () -> SettingsIcon; let words: String }
   static let white = NSColor.white
@@ -397,7 +397,7 @@ final class SettingsController: NSWindowController, NSWindowDelegate, NSSearchFi
   ]
   var rows: [SidebarRow] = []
   var serverRow: SidebarRow!
-  let search = NSSearchField()
+  let search = NSTextField()
   let titleLabel = NSTextField(labelWithString: "")
   let content = NSStackView()
   let scroll = NSScrollView()
@@ -411,7 +411,7 @@ final class SettingsController: NSWindowController, NSWindowDelegate, NSSearchFi
     w.title = "設定"; w.titleVisibility = .hidden; w.titlebarAppearsTransparent = true
     w.appearance = NSAppearance(named: .darkAqua); w.isReleasedWhenClosed = false
     w.minSize = NSSize(width: 760, height: 480); w.isMovableByWindowBackground = true
-    w.backgroundColor = Palette.c(28, 27, 34)
+    w.backgroundColor = Palette.c(29, 26, 38)   // 少し紫がかった暗い色
     self.init(window: w)
     self.main = main; w.delegate = self
     build()
@@ -423,11 +423,24 @@ final class SettingsController: NSWindowController, NSWindowDelegate, NSSearchFi
     guard let w = window else { return }
     let root = NSView(); w.contentView = root
     // 左：検索とサーバーと項目
-    let side = NSView(); side.wantsLayer = true; side.layer?.backgroundColor = Palette.c(22, 21, 27).cgColor
-    let line = NSView(); line.wantsLayer = true; line.layer?.backgroundColor = NSColor(white: 1, alpha: 0.07).cgColor
-    search.placeholderString = "設定を探す"; search.controlSize = .large; search.font = .systemFont(ofSize: 14); search.delegate = self
-    search.focusRingType = .none
-    serverRow = SidebarRow(key: "projects", title: "サーバー", icon: { let v = NSImageView(image: appIcon(30)); v.translatesAutoresizingMaskIntoConstraints = false; v.widthAnchor.constraint(equalToConstant: 30).isActive = true; v.heightAnchor.constraint(equalToConstant: 30).isActive = true; return v }(), words: "", subtitle: "確かめています")
+    let side = NSView(); side.wantsLayer = true; side.layer?.backgroundColor = Palette.c(25, 22, 33).cgColor
+    let line = NSView(); line.wantsLayer = true; line.layer?.backgroundColor = NSColor(white: 1, alpha: 0.09).cgColor
+    // 検索欄は、ふちのない欄を、少し明るい丸い帯の中に置く
+    search.placeholderString = "設定を探す"; search.font = .systemFont(ofSize: 13.5); search.delegate = self
+    search.focusRingType = .none; search.isBordered = false; search.drawsBackground = false; search.isBezeled = false
+    search.textColor = Palette.text; search.cell?.usesSingleLineMode = true; search.cell?.wraps = false; search.cell?.isScrollable = true
+    search.placeholderAttributedString = NSAttributedString(string: "設定を探す", attributes: [.foregroundColor: Palette.faint, .font: NSFont.systemFont(ofSize: 13.5)])
+    let glass = NSImageView(image: NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)!.withSymbolConfiguration(.init(pointSize: 13, weight: .medium))!)
+    glass.contentTintColor = Palette.faint
+    let searchPill = NSView(); searchPill.wantsLayer = true; searchPill.layer?.backgroundColor = NSColor(white: 1, alpha: 0.07).cgColor
+    searchPill.layer?.cornerRadius = 9; searchPill.layer?.cornerCurve = .continuous
+    searchPill.layer?.borderWidth = 0.5; searchPill.layer?.borderColor = NSColor(white: 1, alpha: 0.06).cgColor
+    serverRow = SidebarRow(key: "projects", title: "Retriever", icon: {
+      let v = NSImageView(image: appIcon(34)); v.translatesAutoresizingMaskIntoConstraints = false
+      v.wantsLayer = true; v.layer?.cornerRadius = 17; v.layer?.masksToBounds = true
+      v.layer?.borderWidth = 0.5; v.layer?.borderColor = NSColor(white: 1, alpha: 0.15).cgColor
+      v.widthAnchor.constraint(equalToConstant: 34).isActive = true; v.heightAnchor.constraint(equalToConstant: 34).isActive = true; return v
+    }(), words: "", subtitle: "確かめています")
     serverRow.onClick = { [weak self] in self?.show("projects") }
     let list = NSStackView(); list.orientation = .vertical; list.alignment = .leading; list.spacing = 2
     list.addArrangedSubview(serverRow); list.setCustomSpacing(14, after: serverRow)
@@ -451,15 +464,18 @@ final class SettingsController: NSWindowController, NSWindowDelegate, NSSearchFi
     content.edgeInsets = NSEdgeInsets(top: 8, left: 40, bottom: 40, right: 40)
     let doc = FlippedView(); doc.addSubview(content)
     scroll.documentView = doc; scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.automaticallyAdjustsContentInsets = false
-    for v in [side, line, search, list, pill, back, fwd, bar, titleLabel, scroll, content, doc] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false }
-    root.addSubview(side); root.addSubview(line); side.addSubview(search); side.addSubview(list)
+    for v in [side, line, searchPill, glass, search, list, pill, back, fwd, bar, titleLabel, scroll, content, doc] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false }
+    root.addSubview(side); root.addSubview(line); side.addSubview(searchPill); searchPill.addSubview(glass); searchPill.addSubview(search); side.addSubview(list)
     root.addSubview(scroll); root.addSubview(pill); pill.addSubview(back); pill.addSubview(bar); pill.addSubview(fwd); root.addSubview(titleLabel)
     NSLayoutConstraint.activate([
       side.topAnchor.constraint(equalTo: root.topAnchor), side.bottomAnchor.constraint(equalTo: root.bottomAnchor), side.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-      side.widthAnchor.constraint(equalToConstant: 270),
+      side.widthAnchor.constraint(equalToConstant: 250),
       line.topAnchor.constraint(equalTo: root.topAnchor), line.bottomAnchor.constraint(equalTo: root.bottomAnchor), line.leadingAnchor.constraint(equalTo: side.trailingAnchor), line.widthAnchor.constraint(equalToConstant: 1),
-      search.topAnchor.constraint(equalTo: side.topAnchor, constant: 56), search.leadingAnchor.constraint(equalTo: side.leadingAnchor, constant: 16), search.trailingAnchor.constraint(equalTo: side.trailingAnchor, constant: -16),
-      list.topAnchor.constraint(equalTo: search.bottomAnchor, constant: 16), list.leadingAnchor.constraint(equalTo: side.leadingAnchor, constant: 12), list.trailingAnchor.constraint(equalTo: side.trailingAnchor, constant: -12),
+      searchPill.topAnchor.constraint(equalTo: side.topAnchor, constant: 52), searchPill.leadingAnchor.constraint(equalTo: side.leadingAnchor, constant: 14), searchPill.trailingAnchor.constraint(equalTo: side.trailingAnchor, constant: -14),
+      searchPill.heightAnchor.constraint(equalToConstant: 32),
+      glass.leadingAnchor.constraint(equalTo: searchPill.leadingAnchor, constant: 10), glass.centerYAnchor.constraint(equalTo: searchPill.centerYAnchor),
+      search.leadingAnchor.constraint(equalTo: glass.trailingAnchor, constant: 6), search.trailingAnchor.constraint(equalTo: searchPill.trailingAnchor, constant: -10), search.centerYAnchor.constraint(equalTo: searchPill.centerYAnchor),
+      list.topAnchor.constraint(equalTo: searchPill.bottomAnchor, constant: 14), list.leadingAnchor.constraint(equalTo: side.leadingAnchor, constant: 12), list.trailingAnchor.constraint(equalTo: side.trailingAnchor, constant: -12),
       pill.topAnchor.constraint(equalTo: root.topAnchor, constant: 12), pill.leadingAnchor.constraint(equalTo: line.trailingAnchor, constant: 18),
       pill.widthAnchor.constraint(equalToConstant: 84), pill.heightAnchor.constraint(equalToConstant: 38),
       back.leadingAnchor.constraint(equalTo: pill.leadingAnchor, constant: 5), back.centerYAnchor.constraint(equalTo: pill.centerYAnchor),
@@ -537,7 +553,7 @@ final class SettingsController: NSWindowController, NSWindowDelegate, NSSearchFi
   @objc func goFwd() { if pos < history.count - 1 { pos += 1; show(history[pos], record: false) } }
   func refresh() {
     let n = Backend.projects().filter { $0.running }.count
-    serverRow.sub.stringValue = n > 0 ? "\(n) 件動いています" : "止まっています"
+    serverRow.sub.stringValue = n > 0 ? "動いているサーバー \(n) 個" : "サーバーは止まっています"
     show(current, record: false)
   }
   func windowDidBecomeKey(_ notification: Notification) { refresh() }
