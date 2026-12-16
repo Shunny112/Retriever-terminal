@@ -1319,7 +1319,7 @@ async function openTerm(app) {
 function termUi() {
   const cur = termCur();
   $("#term-btn").hidden = false;
-  $("#term-btn").dataset.tip = IN_APP ? "この面の右にターミナルを開く（⌃`）" : cur ? `このプロジェクトのフォルダを ${cur.name} で開く` : "このフォルダに移るコマンド（cd）をコピーする";
+  $("#term-btn").dataset.tip = IN_APP ? "この面の右にターミナルを開く（⌘J）" : cur ? `このプロジェクトのフォルダを ${cur.name} で開く` : "このフォルダに移るコマンド（cd）をコピーする";
   $("#term-pick").hidden = TERMS.length < 2;
   $("#term-list").innerHTML = TERMS.map(a => `<label><input type="radio" name="term-app" value="${esc(a.id)}"${a === cur ? " checked" : ""}> ${esc(a.name)}</label>`).join("");
   termPop.querySelectorAll("input").forEach(i => i.onclick = () => { closeTermPop(); openTerm(i.value); });

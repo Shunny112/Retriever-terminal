@@ -202,8 +202,12 @@ final class Shell {
   // 面を閉じるとき。シェルに「端末が閉じた」（SIGHUP）を送ってから片づける。
   func stop() {
     onOutput = nil; onExit = nil
-    kill(pid, SIGHUP)
-    q.async { self.src?.cancel() }
+    // 終了処理と同じキューで確認し、回収済みの PID には送らない。
+    q.async {
+      guard !self.closed, let source = self.src, !source.isCancelled else { return }
+      kill(self.pid, SIGHUP)
+      source.cancel()
+    }
   }
 }
 
@@ -458,7 +462,7 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHan
     buttons = [
       IconButton("rectangle.split.2x1", "右に分ける（⌘D）", target: self, action: #selector(splitRight)),
       IconButton("rectangle.split.1x2", "下に分ける（⇧⌘D）", target: self, action: #selector(splitDown)),
-      IconButton("terminal", "ターミナルを右に開く（⌃`）", target: self, action: #selector(openTerm)),
+      IconButton("terminal", "ターミナルを右に開く（⌘J）", target: self, action: #selector(openTerm)),
       IconButton("square.on.square", "ブラウザで開く（⇧⌘O）", target: self, action: #selector(openBrowser)),
       IconButton("arrow.up.left.and.arrow.down.right", "この面を広げる（⇧⌘↩）", size: 10.5, target: self, action: #selector(zoomMe)),
       IconButton("xmark", "この面を閉じる（⌘W）", size: 10.5, target: self, action: #selector(closeMe)),
@@ -615,7 +619,8 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHan
   private func startShell(cols: Int, rows: Int) {
     guard let dir = termDir else { return }
     guard let s = Shell(dir: dir, cols: cols, rows: rows) else {
-      web.evaluateJavaScript("T.out(btoa('シェルを起動できませんでした。\\r\\n'))"); return
+      queueOutput(Data("シェルを起動できませんでした。\r\n".utf8))
+      return
     }
     s.onOutput = { [weak self] d in self?.queueOutput(d) }
     s.onExit = { [weak self] code in
@@ -734,7 +739,15 @@ final class Tab {
   var zoomSlot: NSView?
   init() { root.isVertical = true; root.autoresizingMask = [.width, .height] }
   var title: String { active?.title.isEmpty == false ? active!.title : (panes.first?.title ?? "新しいタブ") }
-  var layout: [String] { panes.compactMap { $0.layoutKey } }
+  // 追加順ではなく、分割ビューの並びで保存する。拡大中の面は元の位置で数える。
+  var layout: [String] {
+    func keys(_ view: NSView) -> [String] {
+      if let split = view as? NSSplitView { return split.arrangedSubviews.flatMap(keys) }
+      let pane = view === zoomSlot ? zoomed : view as? Pane
+      return pane?.layoutKey.map { [$0] } ?? []
+    }
+    return keys(root)
+  }
 }
 
 // ---- 上の帯のタブ1つ ----
@@ -1072,10 +1085,10 @@ final class MainController: NSWindowController, NSWindowDelegate, NSMenuItemVali
 
   // 面を閉じる。最後の1つならタブを閉じる。
   func close(_ pane: Pane) {
-    pane.stopShell()
     if let f = floats.first(where: { $0.pane === pane }) { f.close(); return }
     guard let t = tabOf(pane), let ti = tabs.firstIndex(where: { $0 === t }) else { return }
     if t.panes.count == 1 { closeTab(ti); return }
+    pane.stopShell()
     detach(pane, from: t)
     save()
   }
@@ -1316,7 +1329,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     item(file, "新しいタブ", #selector(MainController.newTabAction), "t", target: m)
     item(file, "右に分ける", #selector(MainController.splitRight), "d", target: m)
     item(file, "下に分ける", #selector(MainController.splitDown), "d", [.command, .shift], target: m)
-    item(file, "ターミナルを右に開く", #selector(MainController.openTerminalAction), "`", .control, target: m)
+    item(file, "ターミナルを右に開く", #selector(MainController.openTerminalAction), "j", target: m)
     file.addItem(.separator())
     item(file, "プロジェクトを選ぶ…", #selector(MainController.showLauncher), "p", target: m)
     item(file, "フォルダを選んで開く…", #selector(MainController.openFolder), "o", target: m)
