@@ -1165,7 +1165,7 @@ function drawLine(d) {
   $("#line-note").textContent = (samples ? "" : "まだ記録がありません。このサイトを動かしている間、30秒ごとに記録します。") + (fails ? `赤い印は、どれかのサイトが応答しなかった時間帯です（${fails}か所）。` : "この期間に応答しなかったことはありません。");
   // 表
   const rows = pts0.map((p, i) => ({ t: p.t, vals: SER.map(([k]) => d.sites[k]?.points[i]) })).filter(r => r.vals.some(q => q && q.n)).reverse().slice(0, 40);
-  $("#line-tbl").innerHTML = `<thead><tr><th>時刻</th>${SER.map(([, n]) => `<th class="num">${n}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr><td>${tfmt(r.t, true)}</td>${r.vals.map(q => `<td class="num">${!q || !q.n ? "—" : q.ms == null ? "応答なし" : q.ms + " ms"}</td>`).join("")}</tr>`).join("") || '<tr><td colspan="4" class="empty">記録なし</td></tr>'}</tbody>`;
+  $("#line-tbl").innerHTML = `<thead><tr><th>時刻</th>${SER.map(([, n]) => `<th class="num">${esc(n)}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr><td>${tfmt(r.t, true)}</td>${r.vals.map(q => `<td class="num">${!q || !q.n ? "—" : q.ms == null ? "応答なし" : q.ms + " ms"}</td>`).join("")}</tr>`).join("") || '<tr><td colspan="4" class="empty">記録なし</td></tr>'}</tbody>`;
 }
 
 function drawBars(st, force) {
@@ -1201,7 +1201,7 @@ function drawBars(st, force) {
     hit.addEventListener("pointerleave", () => { hit.setAttribute("fill", "transparent"); hideTip(); }); hit.addEventListener("blur", () => { hit.setAttribute("fill", "transparent"); hideTip(); });
   });
   const rows = cols.filter(tot).reverse();
-  $("#bar-tbl").innerHTML = `<thead><tr><th>日付</th>${REPO_SER.map(([, n]) => `<th class="num">${n}</th>`).join("")}<th class="num">合計</th></tr></thead><tbody>${rows.map(c => `<tr><td>${c.d.getMonth() + 1}月${c.d.getDate()}日</td>${REPO_SER.map(([k]) => `<td class="num">${c.v[k] || 0}</td>`).join("")}<td class="num">${tot(c)}</td></tr>`).join("") || '<tr><td colspan="4" class="empty">この30日のマージはありません</td></tr>'}</tbody>`;
+  $("#bar-tbl").innerHTML = `<thead><tr><th>日付</th>${REPO_SER.map(([, n]) => `<th class="num">${esc(n)}</th>`).join("")}<th class="num">合計</th></tr></thead><tbody>${rows.map(c => `<tr><td>${c.d.getMonth() + 1}月${c.d.getDate()}日</td>${REPO_SER.map(([k]) => `<td class="num">${c.v[k] || 0}</td>`).join("")}<td class="num">${tot(c)}</td></tr>`).join("") || '<tr><td colspan="4" class="empty">この30日のマージはありません</td></tr>'}</tbody>`;
 }
 
 async function loadSeries() {

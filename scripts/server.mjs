@@ -7,6 +7,7 @@
 // - このパソコンの中からだけ開ける（127.0.0.1 で待ち受け）。依存パッケージはなく、AI のトークンも使わない。
 import "./english.js";
 import http from "node:http";
+import zlib from "node:zlib";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
@@ -664,6 +665,15 @@ const updater = createUpdater({
   log: text => { log(text); macNotify("update", TITLE, text, "update|" + text); },
 });
 setTimeout(() => updater.check(), 60e3); setInterval(() => updater.check(), 6 * 3600e3);
+// 大きい応答は gzip で小さくして送る（遅い回線や古い Mac でも軽く開くように）。受け側が対応していなければそのまま送る。
+function sendBody(req, res, code, headers, body) {
+  const buf = Buffer.from(body);
+  if (buf.length > 1024 && /\bgzip\b/.test(req.headers["accept-encoding"] || "")) {
+    res.writeHead(code, { ...headers, "content-encoding": "gzip", vary: "accept-encoding" });
+    return res.end(zlib.gzipSync(buf, { level: 6 }));
+  }
+  res.writeHead(code, headers); return res.end(buf);
+}
 const pageConfig = () => JSON.stringify({ build: BUILD, version: readVersion(SKILL_DIR), macNotify: process.platform === "darwin", term: termApps().map(({ id, name }) => ({ id, name })), title: TITLE, root: ROOT, dataDir: path.relative(ROOT, DATA), docsDir: path.relative(ROOT, DOCS_DIR) || ".", docs: listDocs(), pins: listPins(), catOrder: CAT_ORDER, iv: IV }).replace(/</g, "\\u003c");
 const server = http.createServer(async (req, res) => {
   // DNS rebinding 対策: Host が自分（127.0.0.1 か localhost の、このポート）でなければ何も返さない
@@ -702,12 +712,12 @@ const server = http.createServer(async (req, res) => {
     try { return json(200, savePrefs(body || {})); } catch (e) { return json(500, { error: e.message }); }
   }
   if (u.pathname === "/memo" || u.pathname.startsWith("/memo/")) { if ((await memoRoute(req, res, u)) !== false) return; }
-  if (u.pathname === "/") { res.writeHead(200, { "content-type": TYPES[".html"], "cache-control": "no-store" }); return res.end(page.replace("/*CONFIG*/{}", pageConfig()).replace("/*PREFS*/{}", () => JSON.stringify(readPrefs()).replace(/</g, "\\u003c"))); }
+  if (u.pathname === "/") { return sendBody(req, res, 200, { "content-type": TYPES[".html"], "cache-control": "no-store" }, page.replace("/*CONFIG*/{}", pageConfig()).replace("/*PREFS*/{}", () => JSON.stringify(readPrefs()).replace(/</g, "\\u003c"))); }
   if (u.pathname === "/series") {
     const R = { "1h": 3600e3, "6h": 6 * 3600e3, "24h": 24 * 3600e3, "7d": 7 * 24 * 3600e3 }[u.searchParams.get("range")] || 3600e3;
-    res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }); return res.end(JSON.stringify(series(R)));
+    return sendBody(req, res, 200, { "content-type": "application/json", "cache-control": "no-store" }, JSON.stringify(series(R)));
   }
-  if (u.pathname === "/state") { res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }); return res.end(JSON.stringify(publicState())); }
+  if (u.pathname === "/state") return sendBody(req, res, 200, { "content-type": "application/json", "cache-control": "no-store" }, JSON.stringify(publicState()));
   if (u.pathname === "/refresh" && req.method === "POST") { if (!sameSite({ headers: { ...req.headers, "x-memo": "1" } })) { res.writeHead(403); return res.end(); } loopSites(); loopRepos(); loopLocal(); res.writeHead(204); return res.end(); }
   if (u.pathname === "/events") {
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
