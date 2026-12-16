@@ -1,4 +1,79 @@
-# Retriever【ベータ版】
+# Retriever [Beta]
+
+**English** · [日本語](#japanese)
+
+Retriever shows the current state of your project on your own Mac, and nowhere else. It comes as a Mac app and as a skill for Claude Code / Codex. The screen updates by itself.
+
+> **This is a beta.** It works, but it is still changing. Layout and settings may change, and some parts may not work yet. Please report problems in Issues.
+
+## What you see
+
+| Section | Contents |
+|---|---|
+| Now | Whether you are working or idle, the last saved file, what Claude Code and Codex are doing, and a 12-hour activity strip |
+| Pinned docs | Design docs and handover notes you must read, pinned to the top. Files outside the project folder are allowed |
+| Notes | A note that saves as you type. Earlier versions can be restored |
+| Local work | Branch, uncommitted changes (lines per file), unpushed commits, recent commits |
+| Production | Whether each site responds, the deployed version, Cloudflare Access status, response-time chart |
+| GitHub | Open PRs with CI results, recently merged PRs, merges per day |
+| Docs | `.md` and `.html` files grouped by category, with search |
+
+In the Mac app you can open projects in tabs, split a tab left/right or up/down, float a pane, and open a terminal next to a pane. You can pick the accent color, background tint and font, and hide the sidebar.
+
+## Install the Mac app
+
+Run this one line in Terminal. It downloads the source from GitHub, builds the app on your Mac, puts it in Applications and opens it. It does not go through the App Store. Because the app is built on your own Mac, macOS does not show the "unidentified developer" warning.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Shunny112/chacking-real-tool/main/app/get.sh | sh
+```
+
+You need the Command Line Tools (a window offers to install them if they are missing; run the line again afterwards) and Node.js 20 or later. For the GitHub section you also need `gh`, signed in with `gh auth login`. Run the same line again to update.
+
+| Action | Keys |
+|---|---|
+| New tab (project list) | ⌘T |
+| Split right / down | ⌘D / ⇧⌘D |
+| Open a terminal on the right | ⌘J |
+| Hide or show the sidebar | ⌃⌘S |
+| Search everything | ⌘K |
+| Settings | ⌘, |
+| Guide | ⌘? |
+
+## Install the skill only (Claude Code / Codex)
+
+```sh
+git clone https://github.com/Shunny112/chacking-real-tool.git
+cd chacking-real-tool
+sh install.sh
+```
+
+Then, in your project folder, ask Claude Code or Codex to "open the status site". Without AI, run `sh ~/.agents/skills/dev-status-site/scripts/start.sh` in the project folder. A browser opens.
+
+## Language
+
+The interface is in Japanese by default. To switch to English, open Settings (⌘,) in the Mac app, or click the color circle at the top right of the site, and choose **English** under **言語**. Only the interface changes. Documents, notes and project data stay as they are. The full guide ([GUIDE.md](GUIDE.md)) is written in Japanese.
+
+## Privacy and safety
+
+- The site listens on 127.0.0.1 only. Nothing is sent anywhere.
+- It only reads: git status, `gh` PR lists, production responses, your docs folder, and Claude Code / Codex session logs (tool names, file names and command descriptions only; never your prompts or the AI's replies).
+- File activity is tracked by name and time only. Contents are not read.
+- The screen does not call any AI, so it uses no tokens while you look at it.
+- Notes and logs stay in `<project>/.dev-status/` and are never committed.
+
+## Requirements
+
+- macOS (the app). The site also runs on Linux, and on Windows with `node scripts/server.mjs --project <folder>`
+- Node.js 20 or later, git, and `gh` for the GitHub section
+
+---
+
+<a id="japanese"></a>
+
+# Retriever【ベータ版】（日本語）
+
+[English](#retriever-beta) · **日本語**
 
 開発の現状を、自分のパソコンの中だけで見るための Mac アプリと、Claude Code ／ Codex 用のスキルです。
 
@@ -14,9 +89,7 @@ Mac アプリは、ターミナルで次の1行を実行すると入ります（
 curl -fsSL https://raw.githubusercontent.com/Shunny112/chacking-real-tool/main/app/get.sh | sh
 ```
 
-**表示言語 / Language**　Mac は「設定」（⌘,）の「言語」、ブラウザは右上の色の丸から「言語」を開き、「日本語」または「English」を選びます。初回の案内からも変更できます。メモや資料の内容は変わりません。
-
-To switch to English, open Settings (⌘,) on Mac or click the color circle in the dashboard. Choose **English** under **言語**. Only the interface changes. Documents, notes and project data stay in their original language.
+**表示言語**　Mac は「設定」（⌘,）の「言語」、ブラウザは右上の色の丸から「言語」を開き、「日本語」または「English」を選びます。初回の案内からも変更できます。メモや資料の内容は変わりません。
 
 画面に出るもの:
 
