@@ -472,6 +472,8 @@ function savePrefs(patch) {
   const p = readPrefs();
   if (["light", "dark", "system"].includes(patch.theme)) p.theme = patch.theme;
   if (patch.accent === "" || /^#[0-9a-f]{6}$/i.test(patch.accent || "")) p.accent = String(patch.accent).toLowerCase();
+  if (["", "paper", "sky", "leaf", "fuji", "sakura"].includes(patch.bg) || /^#[0-9a-f]{6}$/i.test(patch.bg || "")) p.bg = String(patch.bg).toLowerCase();
+  if (typeof patch.glass === "boolean") p.glass = patch.glass;
   if (patch.welcomed === true) p.welcomedAt = now();
   if (patch.welcomed === false) delete p.welcomedAt;
   if (patch.notify && typeof patch.notify === "object") { p.notify = {}; for (const k of NOTE_KINDS) p.notify[k] = !!patch.notify[k]; }
