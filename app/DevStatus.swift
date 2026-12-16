@@ -308,35 +308,45 @@ final class SettingsIcon: NSView {
   required init?(coder: NSCoder) { fatalError() }
 }
 
-// 左の一覧の1行
+// 左の一覧の1行。文字は普通の太さで、選んだ行だけ少し太く、色味のついた控えめな帯を出す。
 final class SidebarRow: NSView {
   let key: String
   let words: String
   var onClick: () -> Void = {}
   var selected = false { didSet { paint() } }
   private var hover = false { didSet { paint() } }
+  let titleField: NSTextField
   let sub = NSTextField(labelWithString: "")
+  static let font = NSFont.systemFont(ofSize: 13.5, weight: .regular)
+  static let fontOn = NSFont.systemFont(ofSize: 13.5, weight: .medium)
   init(key: String, title: String, icon: NSView, words: String, subtitle: String? = nil) {
     self.key = key; self.words = (title + " " + words).lowercased()
+    titleField = NSTextField(labelWithString: title)
     super.init(frame: .zero)
-    wantsLayer = true; layer?.cornerRadius = 10; layer?.cornerCurve = .continuous
-    let t = NSTextField(labelWithString: title); t.font = .systemFont(ofSize: 14.5, weight: .medium); t.textColor = Palette.text
+    wantsLayer = true; layer?.cornerRadius = 7; layer?.cornerCurve = .continuous
+    titleField.font = SidebarRow.font; titleField.textColor = Palette.c(226, 224, 234)
     sub.font = .systemFont(ofSize: 11.5); sub.textColor = Palette.sub; sub.stringValue = subtitle ?? ""; sub.isHidden = subtitle == nil
-    let texts = NSStackView(views: [t, sub]); texts.orientation = .vertical; texts.alignment = .leading; texts.spacing = 1
-    let row = NSStackView(views: [icon, texts]); row.spacing = 12; row.alignment = .centerY
+    let texts = NSStackView(views: [titleField, sub]); texts.orientation = .vertical; texts.alignment = .leading; texts.spacing = 0
+    let row = NSStackView(views: [icon, texts]); row.spacing = 9; row.alignment = .centerY
     row.translatesAutoresizingMaskIntoConstraints = false; addSubview(row)
     translatesAutoresizingMaskIntoConstraints = false
     NSLayoutConstraint.activate([
-      row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10), row.centerYAnchor.constraint(equalTo: centerYAnchor),
-      heightAnchor.constraint(equalToConstant: subtitle == nil ? 42 : 52),
+      row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8), row.centerYAnchor.constraint(equalTo: centerYAnchor),
+      heightAnchor.constraint(equalToConstant: subtitle == nil ? 30 : 46),
     ])
   }
   required init?(coder: NSCoder) { fatalError() }
-  func paint() { layer?.backgroundColor = selected ? NSColor(white: 1, alpha: 0.085).cgColor : hover ? NSColor(white: 1, alpha: 0.04).cgColor : nil }
-  override func updateTrackingAreas() { super.updateTrackingAreas(); trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)) }
+  func paint() {
+    layer?.backgroundColor = selected ? Palette.c(150, 135, 255, 0.17).cgColor : hover ? NSColor(white: 1, alpha: 0.035).cgColor : nil
+    titleField.font = selected ? SidebarRow.fontOn : SidebarRow.font
+    titleField.textColor = selected ? .white : Palette.c(226, 224, 234)
+  }
+  // 中身を入れ替えたあとは、マウスの印を消す（離れたときの知らせが来ないことがあり、印が残るため）
+  func clearHover() { hover = false }
+  override func updateTrackingAreas() { super.updateTrackingAreas(); trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)) }
   override func mouseEntered(with e: NSEvent) { hover = true }
   override func mouseExited(with e: NSEvent) { hover = false }
-  override func mouseDown(with e: NSEvent) { onClick() }
+  override func mouseDown(with e: NSEvent) { hover = false; onClick() }
 }
 
 final class SettingsController: NSWindowController, NSWindowDelegate, NSSearchFieldDelegate {
@@ -386,15 +396,15 @@ final class SettingsController: NSWindowController, NSWindowDelegate, NSSearchFi
     serverRow = SidebarRow(key: "projects", title: "サーバー", icon: { let v = NSImageView(image: appIcon(30)); v.translatesAutoresizingMaskIntoConstraints = false; v.widthAnchor.constraint(equalToConstant: 30).isActive = true; v.heightAnchor.constraint(equalToConstant: 30).isActive = true; return v }(), words: "", subtitle: "確かめています")
     serverRow.onClick = { [weak self] in self?.show("projects") }
     let list = NSStackView(); list.orientation = .vertical; list.alignment = .leading; list.spacing = 2
-    list.addArrangedSubview(serverRow); list.setCustomSpacing(16, after: serverRow)
+    list.addArrangedSubview(serverRow); list.setCustomSpacing(14, after: serverRow)
     for (gi, g) in SettingsController.sections.enumerated() {
       for s in g {
-        let r = SidebarRow(key: s.key, title: s.title, icon: SettingsIcon(s.symbol, s.colors), words: s.words)
+        let r = SidebarRow(key: s.key, title: s.title, icon: SettingsIcon(s.symbol, s.colors, size: 22), words: s.words)
         r.onClick = { [weak self] in self?.show(s.key) }
         rows.append(r); list.addArrangedSubview(r)
         r.widthAnchor.constraint(equalTo: list.widthAnchor).isActive = true
       }
-      if gi < SettingsController.sections.count - 1, let last = list.arrangedSubviews.last { list.setCustomSpacing(16, after: last) }
+      if gi < SettingsController.sections.count - 1, let last = list.arrangedSubviews.last { list.setCustomSpacing(14, after: last) }
     }
     serverRow.widthAnchor.constraint(equalTo: list.widthAnchor).isActive = true
     // 右：見出し（戻る・進む）と中身
@@ -473,8 +483,8 @@ final class SettingsController: NSWindowController, NSWindowDelegate, NSSearchFi
     if record { history = Array(history.prefix(pos + 1)) + [key]; pos = history.count - 1 }
     back.isEnabled = pos > 0; fwd.isEnabled = pos < history.count - 1
     back.alphaValue = back.isEnabled ? 1 : 0.35; fwd.alphaValue = fwd.isEnabled ? 1 : 0.35
-    for r in rows { r.selected = r.key == key }
-    serverRow.selected = false
+    for r in rows { r.clearHover(); r.selected = r.key == key }
+    serverRow.clearHover(); serverRow.selected = false
     titleLabel.stringValue = SettingsController.sections.joined().first { $0.key == key }?.title ?? ""
     content.arrangedSubviews.forEach { $0.removeFromSuperview() }
     switch key {
