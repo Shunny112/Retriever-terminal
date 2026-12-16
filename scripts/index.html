@@ -272,7 +272,7 @@ td .plus { color:#1a6b3c; } td .minus { color:var(--bad); }
     <div class="docview">
       <div class="dochead"><div><b id="doctitle">—</b><div class="sub mono" id="docpath"></div></div><span class="docact"><button type="button" id="docpin">★ 必須にする</button><a id="docopen" target="_blank" rel="noopener">別のタブで開く</a></span></div>
       <p class="sub" id="docinfo"></p>
-      <iframe id="frame" title="資料"></iframe>
+      <iframe id="frame" title="資料" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"></iframe>
     </div>
   </div>
 </section>
@@ -515,11 +515,11 @@ function render(st) {
   $("#t-sites").textContent = st.checked.sites ? fmt(st.checked.sites).split(" ").pop() : "—";
   $("#t-repos").textContent = st.checked.repos ? fmt(st.checked.repos).split(" ").pop() : "—";
   $("#sites").innerHTML = st.siteDefs.map(d => {
-    const r = st.sites[d.key]; if (!r) return `<tr><td>${d.name}</td><td colspan="4" class="sub">確かめています</td></tr>`;
+    const r = st.sites[d.key]; if (!r) return `<tr><td>${esc(d.name)}</td><td colspan="4" class="sub">確かめています</td></tr>`;
     let note = "";
     if (d.expectAccess) note = r.access ? '<span class="ok">Cloudflare Access あり</span>' : '<span class="ng">Access なしで開ける</span>';
     if (r.error) note = `<span class="ng">${esc(r.error)}</span>`;
-    return `<tr><td><a href="${esc(d.url)}" target="_blank" rel="noopener">${d.name}</a></td>
+    return `<tr><td><a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.name)}</a></td>
       <td>${r.ok ? '<span class="ok">応答あり</span>' : '<span class="ng">応答なし</span>'} <span class="sub">${r.code || ""}</span></td>
       <td class="mono">${esc(r.version) || "—"}</td>
       <td>${fmt(r.since)} <span class="sub">${r.since ? "（" + ago(r.since) + "）" : ""}</span></td><td>${note}</td></tr>`;
@@ -804,7 +804,8 @@ $("#docpin").onclick = async () => {
 };
 $("#docq").addEventListener("input", fillDocs);
 $("#docold").addEventListener("change", fillDocs);
-$("#frame").onload = () => { try { const f = $("#frame"), d = f.contentDocument; f.style.height = "200px"; f.style.height = Math.max(400, d.documentElement.scrollHeight + 20) + "px"; } catch {} };
+// 資料は切り離した枠（sandbox）で開くので、中から高さを知らせてもらう（サーバーが資料の末尾に小さなスクリプトを足している）
+window.addEventListener("message", e => { if (e.source === $("#frame").contentWindow && e.data && typeof e.data.docHeight === "number") $("#frame").style.height = Math.max(400, Math.min(e.data.docHeight + 20, 200000)) + "px"; });
 pickDefault(); fillDocs(); if (allDocs().length) loadDoc();
 
 // 自動更新

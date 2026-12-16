@@ -526,6 +526,16 @@ async function startProject(root) {
   throw new Error(`起動できませんでした。${path.join(dir, "server.log")} を見てください。`);
 }
 
+// 資料（プロジェクトの中の .md / .html）は、サイトとは別の扱い（sandbox）で配る。
+// 資料の中のスクリプトは図を描くなどには使えるが、このサイトのメモ・フォルダ一覧・プロジェクトの起動などは呼び出せない。
+const DOC_HEADERS = { "content-security-policy": "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox", "x-content-type-options": "nosniff", "cache-control": "no-store" };
+const HEIGHT_JS = '<script>(function(){function s(){try{parent.postMessage({docHeight:document.documentElement.scrollHeight},"*")}catch(e){}}addEventListener("load",s);if(window.ResizeObserver)new ResizeObserver(s).observe(document.documentElement);s()})();</script>';
+function sendDoc(res, ext, buf, isMd, rel) {
+  if (isMd) { res.writeHead(200, { ...DOC_HEADERS, "content-type": TYPES[".html"] }); return res.end(md2html(buf.toString("utf8"), rel) + HEIGHT_JS); }
+  if (ext === ".html" || ext === ".htm") { res.writeHead(200, { ...DOC_HEADERS, "content-type": TYPES[ext] }); return res.end(Buffer.concat([buf, Buffer.from(HEIGHT_JS)])); }
+  res.writeHead(200, { ...DOC_HEADERS, "content-type": TYPES[ext] }); res.end(buf);
+}
+
 // ---- HTTP ----
 const TYPES = { ".html": "text/html; charset=utf-8", ".htm": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml", ".gif": "image/gif" };
 const page = fs.readFileSync(path.join(here, "index.html"), "utf8");
@@ -608,8 +618,7 @@ const server = http.createServer(async (req, res) => {
     if (!real.startsWith(base + path.sep)) { res.writeHead(404); return res.end(); }
     return fs.readFile(real, (e, buf) => {
       if (e) { res.writeHead(404); return res.end(); }
-      if (isMd) { res.writeHead(200, { "content-type": TYPES[".html"], "cache-control": "no-store" }); return res.end(md2html(buf.toString("utf8"), rel)); }
-      res.writeHead(200, { "content-type": TYPES[ext], "cache-control": "no-store" }); res.end(buf);
+      sendDoc(res, ext, buf, isMd, rel);
     });
   }
   if (u.pathname.startsWith("/doc/")) {
@@ -622,8 +631,7 @@ const server = http.createServer(async (req, res) => {
     if (!real.startsWith(DOCS_REAL + path.sep)) { res.writeHead(404); return res.end(); }
     return fs.readFile(real, (e, buf) => {
       if (e) { res.writeHead(404); return res.end(); }
-      if (isMd) { res.writeHead(200, { "content-type": TYPES[".html"], "cache-control": "no-store" }); return res.end(md2html(buf.toString("utf8"), rel)); }
-      res.writeHead(200, { "content-type": TYPES[ext], "cache-control": "no-store" }); res.end(buf);
+      sendDoc(res, ext, buf, isMd, rel);
     });
   }
   res.writeHead(404); res.end();
