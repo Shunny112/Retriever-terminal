@@ -291,17 +291,50 @@ final class ActionSwitch: NSSwitch {
   @objc func fire() { run(state == .on) }
 }
 
-// 角の丸い四角に記号を白く抜いた印（項目の一覧に使う）
+// 左の一覧の印。角の丸い四角に、上から下へのグラデーション・うすい内側のふち・上半分の光沢・小さな影をつけ、絵を重ねる。
 final class SettingsIcon: NSView {
-  init(_ symbol: String, _ colors: [NSColor], size: CGFloat = 28) {
+  enum Glyph { case symbol(String, NSColor), color(String), text(String, NSColor) }
+  init(_ glyph: Glyph, _ top: NSColor, _ bottom: NSColor, size: CGFloat = 22) {
     super.init(frame: NSRect(x: 0, y: 0, width: size, height: size))
     wantsLayer = true
-    let g = CAGradientLayer(); g.colors = colors.map { $0.cgColor }; g.startPoint = CGPoint(x: 0, y: 1); g.endPoint = CGPoint(x: 1, y: 0)
-    g.frame = bounds; g.cornerRadius = size * 0.24; g.cornerCurve = .continuous; layer?.addSublayer(g)
-    let iv = NSImageView(frame: bounds.insetBy(dx: size * 0.2, dy: size * 0.2))
-    iv.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: size * 0.5, weight: .semibold))
-    iv.contentTintColor = .white; iv.imageScaling = .scaleProportionallyUpOrDown
-    addSubview(iv)
+    let r = size * 0.27
+    // 影（地の外に出す）
+    layer?.shadowColor = NSColor.black.cgColor; layer?.shadowOpacity = 0.45; layer?.shadowRadius = 1.2; layer?.shadowOffset = CGSize(width: 0, height: -0.6)
+    layer?.masksToBounds = false
+    let base = CAGradientLayer(); base.frame = bounds; base.cornerRadius = r; base.cornerCurve = .continuous
+    base.colors = [top.cgColor, bottom.cgColor]; base.startPoint = CGPoint(x: 0.5, y: 1); base.endPoint = CGPoint(x: 0.5, y: 0)
+    base.masksToBounds = true
+    // 上半分の光沢
+    let shine = CAGradientLayer(); shine.frame = bounds
+    shine.colors = [NSColor(white: 1, alpha: 0.30).cgColor, NSColor(white: 1, alpha: 0.06).cgColor, NSColor(white: 1, alpha: 0).cgColor]
+    shine.locations = [0, 0.48, 0.5]; shine.startPoint = CGPoint(x: 0.5, y: 1); shine.endPoint = CGPoint(x: 0.5, y: 0)
+    base.addSublayer(shine)
+    // 内側のふち（上は明るく、下は暗く見えるよう、明るい線と暗い線を重ねる）
+    let rim = CALayer(); rim.frame = bounds; rim.cornerRadius = r; rim.cornerCurve = .continuous
+    rim.borderWidth = 0.5; rim.borderColor = NSColor(white: 1, alpha: 0.28).cgColor
+    let edge = CALayer(); edge.frame = bounds.insetBy(dx: -0.5, dy: -0.5); edge.cornerRadius = r + 0.5; edge.cornerCurve = .continuous
+    edge.borderWidth = 0.5; edge.borderColor = NSColor(white: 0, alpha: 0.35).cgColor
+    layer?.addSublayer(base); layer?.addSublayer(edge); base.addSublayer(rim)
+    // 絵
+    switch glyph {
+    case .symbol(let name, let tint):
+      let iv = NSImageView(frame: bounds.insetBy(dx: size * 0.19, dy: size * 0.19))
+      iv.image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: size * 0.56, weight: .semibold))
+      iv.contentTintColor = tint; iv.imageScaling = .scaleProportionallyUpOrDown
+      iv.wantsLayer = true; iv.shadow = { let s = NSShadow(); s.shadowColor = NSColor(white: 0, alpha: 0.25); s.shadowOffset = NSSize(width: 0, height: -0.5); s.shadowBlurRadius = 0.8; return s }()
+      addSubview(iv)
+    case .color(let name):
+      let iv = NSImageView(frame: bounds.insetBy(dx: size * 0.15, dy: size * 0.15))
+      iv.image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: size * 0.6, weight: .regular).applying(.preferringMulticolor()))
+      iv.imageScaling = .scaleProportionallyUpOrDown
+      addSubview(iv)
+    case .text(let t, let color):
+      let l = NSTextField(labelWithString: t); l.font = .monospacedSystemFont(ofSize: size * 0.42, weight: .heavy); l.textColor = color
+      l.alignment = .center; l.sizeToFit()
+      l.frame = NSRect(x: (size - l.frame.width) / 2 + size * 0.02, y: (size - l.frame.height) / 2 + size * 0.02, width: l.frame.width, height: l.frame.height)
+      l.shadow = { let s = NSShadow(); s.shadowColor = color.withAlphaComponent(0.6); s.shadowOffset = .zero; s.shadowBlurRadius = 2; return s }()
+      addSubview(l)
+    }
     translatesAutoresizingMaskIntoConstraints = false
     widthAnchor.constraint(equalToConstant: size).isActive = true; heightAnchor.constraint(equalToConstant: size).isActive = true
   }
@@ -351,15 +384,16 @@ final class SidebarRow: NSView {
 
 final class SettingsController: NSWindowController, NSWindowDelegate, NSSearchFieldDelegate {
   weak var main: MainController?
-  struct Section { let key: String; let title: String; let symbol: String; let colors: [NSColor]; let words: String }
+  struct Section { let key: String; let title: String; let icon: () -> SettingsIcon; let words: String }
+  static let white = NSColor.white
   static let sections: [[Section]] = [
-    [Section(key: "general", title: "一般", symbol: "gearshape.fill", colors: [Palette.c(142, 142, 150), Palette.c(98, 98, 108)], words: "版 バージョン 更新 自動 dock ドック"),
-     Section(key: "projects", title: "プロジェクト", symbol: "folder.fill", colors: [Palette.c(90, 170, 255), Palette.c(40, 110, 230)], words: "フォルダ サイト 開く 追加 サーバー")],
-    [Section(key: "look", title: "見た目", symbol: "paintpalette.fill", colors: [Palette.c(255, 140, 90), Palette.c(220, 70, 160)], words: "透かす 色 テーマ 背景 ダーク 文字 フォント 書体 明朝 ゴシック")],
-    [Section(key: "terminal", title: "ターミナル", symbol: "terminal.fill", colors: [Palette.c(60, 64, 72), Palette.c(24, 26, 30)], words: "シェル 文字 大きさ フォント option meta"),
-     Section(key: "keys", title: "ショートカット", symbol: "command", colors: [Palette.c(130, 130, 140), Palette.c(85, 85, 95)], words: "キー ⌘ コマンド"),
-     Section(key: "notify", title: "お知らせ", symbol: "bell.fill", colors: [Palette.c(255, 110, 90), Palette.c(235, 60, 70)], words: "通知 知らせ ai pr 本番")],
-    [Section(key: "help", title: "ヘルプ", symbol: "questionmark", colors: [Palette.c(80, 200, 170), Palette.c(30, 150, 130)], words: "使い方 ガイド 説明")],
+    [Section(key: "general", title: "一般", icon: { SettingsIcon(.symbol("gearshape.fill", white), Palette.c(152, 154, 164), Palette.c(96, 98, 110)) }, words: "版 バージョン 更新 自動 dock ドック"),
+     Section(key: "projects", title: "プロジェクト", icon: { SettingsIcon(.symbol("folder.fill", white), Palette.c(104, 178, 255), Palette.c(34, 108, 232)) }, words: "フォルダ サイト 開く 追加 サーバー")],
+    [Section(key: "look", title: "見た目", icon: { SettingsIcon(.color("paintpalette.fill"), Palette.c(255, 255, 255), Palette.c(214, 216, 228)) }, words: "透かす 色 テーマ 背景 ダーク 文字 フォント 書体 明朝 ゴシック")],
+    [Section(key: "terminal", title: "ターミナル", icon: { SettingsIcon(.text(">_", Palette.c(96, 232, 128)), Palette.c(62, 66, 76), Palette.c(16, 18, 22)) }, words: "シェル 文字 大きさ フォント option meta"),
+     Section(key: "keys", title: "ショートカット", icon: { SettingsIcon(.symbol("command", white), Palette.c(146, 148, 158), Palette.c(84, 86, 98)) }, words: "キー ⌘ コマンド"),
+     Section(key: "notify", title: "お知らせ", icon: { SettingsIcon(.symbol("bell.fill", white), Palette.c(255, 128, 96), Palette.c(232, 48, 64)) }, words: "通知 知らせ ai pr 本番")],
+    [Section(key: "help", title: "ヘルプ", icon: { SettingsIcon(.symbol("questionmark", white), Palette.c(84, 214, 184), Palette.c(20, 142, 122)) }, words: "使い方 ガイド 説明")],
   ]
   var rows: [SidebarRow] = []
   var serverRow: SidebarRow!
@@ -399,7 +433,7 @@ final class SettingsController: NSWindowController, NSWindowDelegate, NSSearchFi
     list.addArrangedSubview(serverRow); list.setCustomSpacing(14, after: serverRow)
     for (gi, g) in SettingsController.sections.enumerated() {
       for s in g {
-        let r = SidebarRow(key: s.key, title: s.title, icon: SettingsIcon(s.symbol, s.colors, size: 22), words: s.words)
+        let r = SidebarRow(key: s.key, title: s.title, icon: s.icon(), words: s.words)
         r.onClick = { [weak self] in self?.show(s.key) }
         rows.append(r); list.addArrangedSubview(r)
         r.widthAnchor.constraint(equalTo: list.widthAnchor).isActive = true
