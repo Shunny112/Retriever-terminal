@@ -297,6 +297,55 @@ final class ActionSwitch: NSSwitch {
   @objc func fire() { run(state == .on) }
 }
 
+// 色の見本の丸を横に並べる。押すとその値を渡す。最後に「好きな色」（色のパネル）を置ける
+final class SwatchRow: NSStackView {
+  var onPick: (String) -> Void = { _ in }
+  var buttons: [(String, NSButton)] = []
+  var well: NSColorWell?
+  convenience init(_ items: [(String, String, NSColor?)], selected: String, custom: Bool, _ pick: @escaping (String) -> Void) {
+    self.init(frame: .zero); orientation = .horizontal; spacing = 6; alignment = .centerY; onPick = pick
+    for (key, name, color) in items {
+      let b = NSButton(title: "", target: self, action: #selector(tap(_:))); b.isBordered = false; b.wantsLayer = true
+      b.translatesAutoresizingMaskIntoConstraints = false
+      NSLayoutConstraint.activate([b.widthAnchor.constraint(equalToConstant: 22), b.heightAnchor.constraint(equalToConstant: 22)])
+      b.layer?.cornerRadius = 11; b.layer?.backgroundColor = (color ?? NSColor(white: 1, alpha: 0.03)).cgColor
+      b.toolTip = name; b.setAccessibilityLabel(name); b.identifier = NSUserInterfaceItemIdentifier(key)
+      addArrangedSubview(b); buttons.append((key, b))
+    }
+    if custom {
+      let w = NSColorWell(); if #available(macOS 13.0, *) { w.colorWellStyle = .minimal }
+      w.isContinuous = false; w.target = self; w.action = #selector(wellChanged(_:))
+      w.toolTip = localized("好きな色を選ぶ", "Custom color"); w.setAccessibilityLabel(localized("好きな色を選ぶ", "Custom color"))
+      w.translatesAutoresizingMaskIntoConstraints = false
+      NSLayoutConstraint.activate([w.widthAnchor.constraint(equalToConstant: 34), w.heightAnchor.constraint(equalToConstant: 22)])
+      if let c = NSColor.fromHex(selected) { w.color = c }
+      addArrangedSubview(w); well = w
+    }
+    mark(selected)
+  }
+  func setEnabled(_ on: Bool) { for (_, b) in buttons { b.isEnabled = on; b.alphaValue = on ? 1 : 0.4 }; well?.isEnabled = on }
+  func mark(_ key: String) {
+    for (k, b) in buttons {
+      let on = k == key
+      b.layer?.borderWidth = on ? 2 : 1; b.layer?.borderColor = NSColor(white: 1, alpha: on ? 0.9 : 0.16).cgColor
+      b.setAccessibilityValue(on ? localized("選んでいます", "Selected") : nil)
+    }
+  }
+  @objc func tap(_ b: NSButton) { let k = b.identifier?.rawValue ?? ""; mark(k); onPick(k) }
+  @objc func wellChanged(_ w: NSColorWell) {
+    guard let c = w.color.usingColorSpace(.sRGB) else { return }
+    let hex = String(format: "#%02x%02x%02x", Int((c.redComponent * 255).rounded()), Int((c.greenComponent * 255).rounded()), Int((c.blueComponent * 255).rounded()))
+    mark(hex); onPick(hex)
+  }
+}
+extension NSColor {
+  // "#rrggbb" から色を作る（それ以外は nil）
+  static func fromHex(_ s: String) -> NSColor? {
+    guard s.count == 7, s.hasPrefix("#"), let v = UInt32(s.dropFirst(), radix: 16) else { return nil }
+    return NSColor(srgbRed: CGFloat((v >> 16) & 0xff) / 255, green: CGFloat((v >> 8) & 0xff) / 255, blue: CGFloat(v & 0xff) / 255, alpha: 1)
+  }
+}
+
 // 左の一覧の印。角の丸い四角に、上から下へのグラデーション・うすい内側のふち・上半分の光沢・小さな影をつけ、絵を重ねる。
 final class SettingsIcon: NSView {
   enum Glyph { case symbol(String, NSColor), color(String), text(String, NSColor) }
@@ -395,7 +444,7 @@ final class SettingsController: NSWindowController, NSWindowDelegate, NSTextFiel
   static var sections: [[Section]] { [
     [Section(key: "general", title: localized("一般", "General"), icon: { SettingsIcon(.symbol("gearshape.fill", white), Palette.c(152, 154, 164), Palette.c(96, 98, 110)) }, words: "版 バージョン 更新 自動 dock ドック general version update language 言語"),
      Section(key: "projects", title: localized("プロジェクト", "Projects"), icon: { SettingsIcon(.symbol("folder.fill", white), Palette.c(104, 178, 255), Palette.c(34, 108, 232)) }, words: "フォルダ サイト 開く 追加 サーバー projects folder open add server")],
-    [Section(key: "look", title: localized("見た目", "Appearance"), icon: { SettingsIcon(.color("paintpalette.fill"), Palette.c(255, 255, 255), Palette.c(214, 216, 228)) }, words: "透かす 色 テーマ 背景 ダーク 文字 フォント 書体 明朝 ゴシック appearance color theme font blur")],
+    [Section(key: "look", title: localized("見た目", "Appearance"), icon: { SettingsIcon(.color("paintpalette.fill"), Palette.c(255, 255, 255), Palette.c(214, 216, 228)) }, words: "透かす 色 アクセント テーマ 背景 ダーク 文字 フォント 書体 明朝 ゴシック 大きさ サイズ 拡大 appearance color accent theme background font typeface text size zoom blur")],
     [Section(key: "terminal", title: localized("ターミナル", "Terminal"), icon: { SettingsIcon(.text(">_", Palette.c(96, 232, 128)), Palette.c(62, 66, 76), Palette.c(16, 18, 22)) }, words: "シェル 文字 大きさ フォント option meta terminal shell font size"),
      Section(key: "keys", title: localized("ショートカット", "Shortcuts"), icon: { SettingsIcon(.symbol("command", white), Palette.c(146, 148, 158), Palette.c(84, 86, 98)) }, words: "キー ⌘ コマンド shortcuts keys command"),
      Section(key: "notify", title: localized("お知らせ", "Notifications"), icon: { SettingsIcon(.symbol("bell.fill", white), Palette.c(255, 128, 96), Palette.c(232, 48, 64)) }, words: "通知 知らせ ai pr 本番 notifications alerts")],
@@ -630,11 +679,36 @@ final class SettingsController: NSWindowController, NSWindowDelegate, NSTextFiel
   func look() {
     group([row(localized("窓を透かす", "Translucent window"), localized("後ろの壁紙をぼかして見せます。少し重くなります", "Blurs the wallpaper behind the window. Slightly slower"), ActionSwitch(Palette.translucent) { [weak self] on in self?.main?.setTranslucent(on) })])
     header(localized("サイト", "Dashboard"))
-    let ok = main?.sitePane() != nil
-    let b = ActionButton(localized("サイトで開く…", "Open in Dashboard…")) { [weak self] in self?.runInSite("typeof openTheme === 'function' && openTheme()") }; b.isEnabled = ok
-    group([row(localized("色と背景", "Colors and background"), localized("サイトのアクセントの色と背景の色合い。すべてのプロジェクトで共通です", "Accent color and background tint of the dashboard. Shared by all projects"), b), row(localized("文字の種類", "Typeface"), localized("サイトの文字。すべてのプロジェクトで共通です", "Typeface of the dashboard. Shared by all projects"), fontPopup()), row(localized("文字の大きさ", "Text size"), localized("サイトの文字と画面の大きさ。すべてのプロジェクトで共通です", "Size of the dashboard text and layout. Shared by all projects"), sizePopup())])
-    if !ok { note(localized("色と背景は、サイトの面がないので開けません。プロジェクトのサイトを開いてから選んでください。", "Colors need an open dashboard. Open a project dashboard first.")) }
+    // 色・背景・文字・文字の大きさ。サイトの右上の色の窓と同じもの。どのプロジェクトでも共通（prefs.json）
+    let prefs = LocalAPI.prefs(), can = main?.sitePane() != nil || LocalAPI.base() != nil
+    let accent = SwatchRow(SettingsController.accents, selected: (prefs["accent"] as? String ?? "").lowercased(), custom: true) { [weak self] v in self?.sitePref("accent", v) }
+    let bg = SwatchRow(SettingsController.backgrounds, selected: (prefs["bg"] as? String ?? "").lowercased(), custom: true) { [weak self] v in self?.sitePref("bg", v) }
+    accent.setEnabled(can); bg.setEnabled(can)
+    group([row(localized("色", "Accent color"), localized("選んでいる所や印の色", "Selections and indicators"), accent),
+           row(localized("背景", "Background"), localized("画面の地の色", "Page color"), bg),
+           row(localized("文字の種類", "Typeface"), localized("サイトの文字", "Typeface of the dashboard"), fontPopup()),
+           row(localized("文字の大きさ", "Text size"), localized("サイトの文字と画面の大きさ", "Size of the dashboard text and layout"), sizeControl())])
+    note(localized("すべてのプロジェクトで共通です。開いているサイトにも、すぐに当たります。", "Shared by all projects. Open dashboards update right away."))
+    if !can { note(localized("動いているサーバーがないので、変えられません。プロジェクトのサイトを開いてから選んでください。", "No server is running. Open a project dashboard first.")) }
   }
+  // 色の見本（サイトの COLORS・BGS と同じ）。"" は標準
+  static var accents: [(String, String, NSColor?)] {
+    [("", localized("標準", "Default"), nil)] + [("#ef4f4f", localized("赤", "Red")), ("#f07a2a", localized("橙", "Orange")), ("#d9a01c", localized("黄", "Yellow")), ("#28a35a", localized("緑", "Green")), ("#2f7ae5", localized("青", "Blue")),
+      ("#5b5bd6", localized("藍", "Indigo")), ("#8b5cf6", localized("紫", "Purple")), ("#e0559b", localized("桃", "Pink")), ("#6b6b73", localized("灰", "Gray"))].map { ($0.0, $0.1, NSColor.fromHex($0.0)) }
+  }
+  static var backgrounds: [(String, String, NSColor?)] {
+    [("", localized("標準", "Default"), nil)] + [("paper", localized("紙", "Paper"), "#d9a441"), ("sky", localized("空", "Sky"), "#3b82f6"), ("leaf", localized("若葉", "Leaf"), "#2fa36b"),
+      ("fuji", localized("藤", "Wisteria"), "#8b5cf6"), ("sakura", localized("桜", "Cherry"), "#e0559b")].map { ($0.0, $0.1, NSColor.fromHex($0.2)?.withAlphaComponent(0.45)) }
+  }
+  func sizeControl() -> NSSegmentedControl {
+    let seg = NSSegmentedControl(labels: SettingsController.sizes.map { $0.1 }, trackingMode: .selectOne, target: self, action: #selector(siteSizeSeg(_:)))
+    seg.controlSize = .large
+    let cur = LocalAPI.prefs()["size"] as? String ?? ""
+    seg.selectedSegment = SettingsController.sizes.firstIndex { $0.0 == cur } ?? 1
+    seg.isEnabled = main?.sitePane() != nil || LocalAPI.base() != nil
+    return seg
+  }
+  @objc func siteSizeSeg(_ s: NSSegmentedControl) { sitePref("size", SettingsController.sizes[max(0, s.selectedSegment)].0) }
   // サイトの文字の種類（prefs.json の font）。開いているサイトの面には、その場で当てる。
   static var fonts: [(String, String)] { [("", localized("標準", "Default")), ("mono", localized("等幅", "Monospace")), ("sans", localized("ゴシック", "Sans-serif")), ("maru", localized("丸ゴシック", "Rounded")), ("mincho", localized("明朝", "Serif"))] }
   func fontPopup() -> NSPopUpButton {
@@ -651,18 +725,6 @@ final class SettingsController: NSWindowController, NSWindowDelegate, NSTextFiel
   }
   // サイトの文字と画面の大きさ（prefs.json の size）
   static var sizes: [(String, String)] { [("s", localized("小", "Small")), ("", localized("標準", "Default")), ("l", localized("大", "Large")), ("xl", localized("特大", "Extra large"))] }
-  func sizePopup() -> NSPopUpButton {
-    let pop = NSPopUpButton(); pop.controlSize = .large
-    pop.addItems(withTitles: SettingsController.sizes.map { $0.1 })
-    let cur = LocalAPI.prefs()["size"] as? String ?? ""
-    pop.selectItem(at: SettingsController.sizes.firstIndex { $0.0 == cur } ?? 1)
-    pop.target = self; pop.action = #selector(siteSizeChanged(_:))
-    pop.isEnabled = main?.sitePane() != nil || LocalAPI.base() != nil
-    return pop
-  }
-  @objc func siteSizeChanged(_ p: NSPopUpButton) {
-    sitePref("size", SettingsController.sizes[max(0, p.indexOfSelectedItem)].0)
-  }
   // サイトの好みを変える。サーバーに保存し（ほかのサーバーと開いている画面には、サーバーから知らせが届く）、
   // 開いているサイトの面にもその場で当てる（古い画面でも効くように、知らせを待たない）。
   func sitePref(_ key: String, _ v: String) {
