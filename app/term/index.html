@@ -7,7 +7,12 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'">
 <link rel="stylesheet" href="vendor/xterm.css">
 <style>
-  html, body { margin:0; height:100%; background:transparent; overflow:hidden; }
+  html, body { margin:0; height:100%; background:#1c1c2b; overflow:hidden; }
+  /* 日本語などの全角の文字は、ヒラギノ角ゴを少し大きくして 2 マスに合わせる（そのままだと小さく、字の間が空いて見える） */
+  @font-face { font-family:"RetrieverCJK"; font-weight:400; size-adjust:107%; src:local("HiraginoSans-W3"), local("Hiragino Sans W3"), local("HiraginoKakuGothicProN-W3");
+    unicode-range:U+2E80-2FFF, U+3000-30FF, U+3100-33FF, U+3400-4DBF, U+4E00-9FFF, U+AC00-D7AF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF; }
+  @font-face { font-family:"RetrieverCJK"; font-weight:700; size-adjust:107%; src:local("HiraginoSans-W6"), local("Hiragino Sans W6"), local("HiraginoKakuGothicProN-W6");
+    unicode-range:U+2E80-2FFF, U+3000-30FF, U+3100-33FF, U+3400-4DBF, U+4E00-9FFF, U+AC00-D7AF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF; }
   #t { position:absolute; inset:6px 4px 4px 12px; }
   .xterm .xterm-viewport { background:transparent !important; }
   .xterm-viewport::-webkit-scrollbar { width:8px; }
@@ -22,13 +27,15 @@
 const send = m => { try { window.webkit.messageHandlers.term.postMessage(m); } catch {} };
 const term = new Terminal({
   allowTransparency: true, allowProposedApi: true,
-  fontFamily: '"SF Mono", Menlo, Monaco, "Hiragino Sans", monospace', fontSize: 12.5, lineHeight: 1.15,
-  cursorBlink: true, scrollback: 10000, macOptionClickForcesSelection: true,
+  // 文字は Menlo 12pt、行の高さは文字の 1.05 倍。カーソルは細い縦棒で点滅。色は落ち着いた紫がかった暗い地
+  fontFamily: 'Menlo, "RetrieverCJK", "Hiragino Sans", monospace', fontSize: 12, lineHeight: 1.05, letterSpacing: 0,
+  cursorBlink: true, cursorStyle: "bar", cursorWidth: 2, cursorInactiveStyle: "outline",
+  scrollback: 10000, macOptionClickForcesSelection: true, drawBoldTextInBrightColors: false,
   theme: {
-    background: "rgba(0,0,0,0)", foreground: "#e4e3e8", cursor: "#e4e3e8", cursorAccent: "#191d27",
-    selectionBackground: "rgba(110,160,255,.35)",
-    black: "#2a2e3a", red: "#ff6b6b", green: "#48c369", yellow: "#e5c07b", blue: "#61afef", magenta: "#c678dd", cyan: "#56b6c2", white: "#c8ccd4",
-    brightBlack: "#6f6d78", brightRed: "#ff8787", brightGreen: "#6bd98a", brightYellow: "#f0d398", brightBlue: "#82c0ff", brightMagenta: "#d79aea", brightCyan: "#7fd0da", brightWhite: "#ffffff",
+    background: "#1c1c2b", foreground: "#d6cbe6", cursor: "#c9a1f0", cursorAccent: "#171122",
+    selectionBackground: "#372a52", selectionForeground: "#ede6f7",
+    black: "#241a35", red: "#e07396", green: "#83bb8d", yellow: "#dcae76", blue: "#7f95dc", magenta: "#b98ae0", cyan: "#7fb8c4", white: "#b5aacb",
+    brightBlack: "#635677", brightRed: "#ef92ae", brightGreen: "#9ed3a7", brightYellow: "#edc793", brightBlue: "#9cafe9", brightMagenta: "#cfa8f0", brightCyan: "#9cd0da", brightWhite: "#ede6f7",
   },
 });
 const fit = new FitAddon.FitAddon();

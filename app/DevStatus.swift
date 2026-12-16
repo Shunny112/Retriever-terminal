@@ -239,7 +239,12 @@ final class WeakScriptHandler: NSObject, WKScriptMessageHandler {
 // ---- ターミナルの設定（設定の窓で変える）----
 enum TermPrefs {
   static let sizes: [Double] = [11, 12, 12.5, 13, 14, 15, 16, 18]
-  static var fontSize: Double { let v = UserDefaults.standard.double(forKey: "termFontSize"); return v > 0 ? v : 12.5 }
+  // 標準は 12（Menlo 12pt）。前の標準の 12.5 のまま覚えていたものは、一度だけ新しい標準に移す
+  static var fontSize: Double {
+    let d = UserDefaults.standard
+    if !d.bool(forKey: "termFontSizeV2") { if d.double(forKey: "termFontSize") == 12.5 { d.removeObject(forKey: "termFontSize") }; d.set(true, forKey: "termFontSizeV2") }
+    let v = d.double(forKey: "termFontSize"); return v > 0 ? v : 12
+  }
   static var optionMeta: Bool { UserDefaults.standard.bool(forKey: "termOptionMeta") }
   static var js: String { "window.T && T.prefs({ fontSize: \(fontSize), optionMeta: \(optionMeta) })" }
 }
@@ -681,8 +686,8 @@ final class SettingsController: NSWindowController, NSWindowDelegate, NSTextFiel
   // ---- ターミナル ----
   func terminal() {
     let pop = NSPopUpButton(); pop.controlSize = .large
-    pop.addItems(withTitles: TermPrefs.sizes.map { $0 == 12.5 ? localized("12.5（標準）", "12.5 (Default)") : String(format: "%g", $0) })
-    pop.selectItem(at: TermPrefs.sizes.firstIndex(of: TermPrefs.fontSize) ?? 2)
+    pop.addItems(withTitles: TermPrefs.sizes.map { $0 == 12 ? localized("12（標準）", "12 (Default)") : String(format: "%g", $0) })
+    pop.selectItem(at: TermPrefs.sizes.firstIndex(of: TermPrefs.fontSize) ?? 1)
     pop.target = self; pop.action = #selector(fontChanged(_:))
     group([
       row(localized("文字の大きさ", "Font size"), nil, pop),
