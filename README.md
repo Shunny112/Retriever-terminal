@@ -28,7 +28,7 @@ Run this one line in Terminal. It downloads the source from GitHub, builds the a
 curl -fsSL https://raw.githubusercontent.com/Shunny112/chacking-real-tool/main/app/get.sh | sh
 ```
 
-You need the Command Line Tools (a window offers to install them if they are missing; run the line again afterwards) and Node.js 20 or later. For the GitHub section you also need `gh`, signed in with `gh auth login`. Run the same line again to update.
+You need the Command Line Tools (a window offers to install them if they are missing; run the line again afterwards) and Node.js 20 or later. For the GitHub section you also need `gh`, signed in with `gh auth login`. From v1.2.0 the app updates itself: it checks GitHub releases one minute after launch and every 6 hours, rebuilds the new version in the background, and asks you to relaunch. You can also choose Retriever → Check for Updates…. If you installed v1.1.0 or earlier, run the same line once more to get this.
 
 | Action | Keys |
 |---|---|
@@ -208,7 +208,9 @@ sh ~/.agents/skills/dev-status-site/scripts/stop.sh
 
 ## 新しい版にする
 
-**自動で更新されます。** サイトを起動したときと6時間ごとに、GitHub に新しい「リリース」が出ていないかを確かめます。出ていれば自動でダウンロードして入れ直し、サイトも新しい版に入れ替わります（開いている画面も自動で読み直します）。
+**Mac アプリも自動で更新されます（v1.2.0 から）。** 起動して1分後と6時間ごとに GitHub のリリースを確かめ、新しい版があれば裏で組み立て直して「アプリケーション」フォルダのものを入れ替え、「開き直しますか」と聞きます。開き直しても、タブと面は戻ります。メニューの「Retriever → 新しい版を確かめる…」で今すぐ確かめられます。v1.1.0 までのアプリを使っている人は、入れたときの1行を一度だけもう一度実行してください。
+
+**スキルとサイトも自動で更新されます。** サイトを起動したときと6時間ごとに、GitHub に新しい「リリース」が出ていないかを確かめます。出ていれば自動でダウンロードして入れ直し、サイトも新しい版に入れ替わります（開いている画面も自動で読み直します）。
 
 - 取りに行くのは、リリースが付いた版だけです。作業途中で main に push されただけの版は届きません。
 - 画面の下の帯の版（例: `v1.0.0`）を押すと、いまの版と最新の版を見たり、「自動で更新する」をオフにしたり、今すぐ確かめたりできます。

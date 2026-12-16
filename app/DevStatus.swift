@@ -1731,15 +1731,121 @@ final class ClosureItem: NSMenuItem {
 }
 
 // ---- アプリ ----
+// ---- アプリ本体の自動の更新 ----
+// サイト（スキル）の自動の更新と同じく、GitHub の最新のリリースを確かめる。起動して1分後と、そのあと6時間ごと。
+// アプリより新しい版があれば、その版の中身を取ってきて、このパソコンで組み立て直し、「アプリケーション」フォルダのものを入れ替える。
+// 入れ替えたあとは、開き直すかを聞く（作業中のタブを勝手に閉じないため）。自動の更新をオフにしていれば、メニューから選んだときだけ動く。
+final class AppUpdater {
+  static let shared = AppUpdater()
+  let repo = ProcessInfo.processInfo.environment["RETRIEVER_REPO"] ?? "Shunny112/chacking-real-tool"
+  private var busy = false
+  private var installed: String?  // 入れ替え済みで、開き直すのを待っている版
+  private var timer: Timer?
+
+  var current: String {
+    guard let u = Bundle.main.resourceURL?.appendingPathComponent("skill/VERSION"),
+          let v = try? String(contentsOf: u, encoding: .utf8) else { return "0.0.0" }
+    return v.trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+  static func newer(_ a: String, than b: String) -> Bool {
+    let x = a.split(separator: ".").map { Int($0) ?? 0 }, y = b.split(separator: ".").map { Int($0) ?? 0 }
+    for i in 0..<max(x.count, y.count) { let p = i < x.count ? x[i] : 0, q = i < y.count ? y[i] : 0; if p != q { return p > q } }
+    return false
+  }
+  // サイトと同じ好み（prefs.json の autoUpdate）に従う。書いていなければオン
+  var autoOn: Bool {
+    let home = ProcessInfo.processInfo.environment["DEV_STATUS_HOME"] ?? (NSHomeDirectory() + "/.dev-status")
+    guard let d = try? Data(contentsOf: URL(fileURLWithPath: home + "/prefs.json")),
+          let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return true }
+    return (o["autoUpdate"] as? Bool) != false
+  }
+  // 「アプリケーション」フォルダに入っているものだけ入れ替える（作りかけのものや別の場所のものは触らない）
+  var canInstall: Bool { Bundle.main.bundlePath == "/Applications/Retriever.app" && FileManager.default.isExecutableFile(atPath: "/usr/bin/swiftc") }
+
+  func start() {
+    DispatchQueue.main.asyncAfter(deadline: .now() + 60) { self.check(manual: false) }
+    timer = Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { _ in self.check(manual: false) }
+  }
+
+  func check(manual: Bool) {
+    if busy { if manual { say(localized("いま新しい版を入れています。終わったらお知らせします。", "An update is being installed. You will be told when it is done.")) }; return }
+    if let v = installed { askRelaunch(v); return }
+    if !manual && !autoOn { return }
+    var req = URLRequest(url: URL(string: "https://api.github.com/repos/\(repo)/releases/latest")!)
+    req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept"); req.timeoutInterval = 20
+    URLSession.shared.dataTask(with: req) { data, _, err in
+      let tag = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["tag_name"] as? String
+      DispatchQueue.main.async {
+        guard let tag else { if manual { self.say(localized("新しい版を確かめられませんでした。ネットにつながっているか確かめてください。", "Could not check for updates. Check your internet connection."), err?.localizedDescription ?? "") }; return }
+        let ver = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
+        guard AppUpdater.newer(ver, than: self.current) else { if manual { self.say(localized("最新の版です（\(self.current)）。", "Retriever is up to date (\(self.current)).")) }; return }
+        guard self.canInstall else {
+          if manual { self.say(localized("新しい版（\(ver)）があります。", "Version \(ver) is available."), localized("ターミナルで、入れたときの1行（curl … get.sh | sh）をもう一度実行してください。", "Run the install line (curl … get.sh | sh) in Terminal again.")) }
+          return
+        }
+        self.install(tag: tag, ver: ver, manual: manual)
+      }
+    }.resume()
+  }
+
+  private func install(tag: String, ver: String, manual: Bool) {
+    busy = true
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/bin/sh")
+    p.arguments = ["-c", """
+      set -e
+      T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+      curl -fsSL "https://codeload.github.com/$REPO/tar.gz/refs/tags/$TAG" | tar -xz -C "$T"
+      D=$(ls -d "$T"/*/ | head -1)
+      [ "$(cat "$D/VERSION")" = "$VER" ]
+      sh "$D/app/build.sh" --install
+      """]
+    var env = ProcessInfo.processInfo.environment
+    env["REPO"] = repo; env["TAG"] = tag; env["VER"] = ver
+    env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin:" + (env["PATH"] ?? "")
+    p.environment = env
+    let log = Pipe(); p.standardOutput = log; p.standardError = log
+    p.terminationHandler = { proc in
+      let out = String(data: log.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+      DispatchQueue.main.async {
+        self.busy = false
+        if proc.terminationStatus == 0 { self.installed = ver; self.askRelaunch(ver) }
+        else if manual { self.say(localized("新しい版（\(ver)）を入れられませんでした。", "Could not install version \(ver)."), String(out.suffix(600))) }
+      }
+    }
+    do { try p.run() } catch { busy = false; if manual { say(localized("新しい版を入れられませんでした。", "Could not install the update."), error.localizedDescription) } }
+  }
+
+  private func askRelaunch(_ ver: String) {
+    let a = NSAlert()
+    a.messageText = localized("Retriever \(ver) を入れました", "Retriever \(ver) is installed")
+    a.informativeText = localized("開き直すと新しい版になります。いま開いているタブと面は、開き直しても戻ります。", "Relaunch to use the new version. Your tabs and panes will be restored.")
+    a.addButton(withTitle: localized("開き直す", "Relaunch")); a.addButton(withTitle: localized("あとで", "Later"))
+    NSApp.activate(ignoringOtherApps: true)
+    guard a.runModal() == .alertFirstButtonReturn else { return }
+    let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/sh")
+    p.arguments = ["-c", "sleep 1; open /Applications/Retriever.app"]
+    try? p.run()
+    NSApp.terminate(nil)
+  }
+
+  private func say(_ title: String, _ detail: String = "") {
+    let a = NSAlert(); a.messageText = title; a.informativeText = detail
+    NSApp.activate(ignoringOtherApps: true); a.runModal()
+  }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
   var main: MainController!
   var monitor: Any?
 
+  @objc func checkUpdates() { AppUpdater.shared.check(manual: true) }
   func applicationDidFinishLaunching(_ note: Notification) {
     let saved = (UserDefaults.standard.array(forKey: "tabs") as? [[String]] ?? [])
       .map { $0.filter { FileManager.default.fileExists(atPath: $0.hasPrefix("term:") ? String($0.dropFirst(5)) : $0) } }.filter { !$0.isEmpty }
     main = MainController(restore: saved, selected: UserDefaults.standard.integer(forKey: "tab"))
     buildMenu()
+    AppUpdater.shared.start()
     main.showWindow(nil)
     main.placeLights()
     NSApp.activate(ignoringOtherApps: true)
@@ -1802,6 +1908,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let app = NSMenu()
     item(app, localized("Retriever について", "About Retriever"), #selector(NSApplication.orderFrontStandardAboutPanel(_:)), "")
     item(app, localized("設定…", "Settings…"), #selector(MainController.openSettings), ",", target: m)
+    item(app, localized("新しい版を確かめる…", "Check for Updates…"), #selector(checkUpdates), "", target: self)
     item(app, localized("Dock に追加", "Keep in Dock"), #selector(pinToDockMenu), "", target: self)
     app.addItem(.separator())
     item(app, localized("Retriever を隠す", "Hide Retriever"), #selector(NSApplication.hide(_:)), "h")
