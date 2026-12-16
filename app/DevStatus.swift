@@ -345,10 +345,11 @@ final class SettingsController: NSWindowController, NSWindowDelegate, NSSearchFi
   static let sections: [[Section]] = [
     [Section(key: "general", title: "一般", symbol: "gearshape.fill", colors: [Palette.c(142, 142, 150), Palette.c(98, 98, 108)], words: "版 バージョン 更新 自動 dock ドック"),
      Section(key: "projects", title: "プロジェクト", symbol: "folder.fill", colors: [Palette.c(90, 170, 255), Palette.c(40, 110, 230)], words: "フォルダ サイト 開く 追加 サーバー")],
-    [Section(key: "look", title: "見た目", symbol: "paintpalette.fill", colors: [Palette.c(255, 140, 90), Palette.c(220, 70, 160)], words: "透かす 色 テーマ 背景 ダーク")],
+    [Section(key: "look", title: "見た目", symbol: "paintpalette.fill", colors: [Palette.c(255, 140, 90), Palette.c(220, 70, 160)], words: "透かす 色 テーマ 背景 ダーク 文字 フォント 書体 明朝 ゴシック")],
     [Section(key: "terminal", title: "ターミナル", symbol: "terminal.fill", colors: [Palette.c(60, 64, 72), Palette.c(24, 26, 30)], words: "シェル 文字 大きさ フォント option meta"),
      Section(key: "keys", title: "ショートカット", symbol: "command", colors: [Palette.c(130, 130, 140), Palette.c(85, 85, 95)], words: "キー ⌘ コマンド"),
      Section(key: "notify", title: "お知らせ", symbol: "bell.fill", colors: [Palette.c(255, 110, 90), Palette.c(235, 60, 70)], words: "通知 知らせ ai pr 本番")],
+    [Section(key: "help", title: "ヘルプ", symbol: "questionmark", colors: [Palette.c(80, 200, 170), Palette.c(30, 150, 130)], words: "使い方 ガイド 説明")],
   ]
   var rows: [SidebarRow] = []
   var serverRow: SidebarRow!
@@ -483,6 +484,7 @@ final class SettingsController: NSWindowController, NSWindowDelegate, NSSearchFi
     case "terminal": terminal()
     case "keys": keys()
     case "notify": notify()
+    case "help": help()
     default: break
     }
     scroll.contentView.scroll(to: .zero)
@@ -555,7 +557,32 @@ final class SettingsController: NSWindowController, NSWindowDelegate, NSSearchFi
     header("サイト")
     let ok = main?.sitePane() != nil
     let b = ActionButton("サイトで開く…") { [weak self] in self?.runInSite("typeof openTheme === 'function' && openTheme()") }; b.isEnabled = ok
-    group([row("色と背景", "サイトのアクセントの色と背景の色合い。すべてのプロジェクトで共通です", b)])
+    group([row("色と背景", "サイトのアクセントの色と背景の色合い。すべてのプロジェクトで共通です", b), row("文字の種類", "サイトの文字。すべてのプロジェクトで共通です", fontPopup())])
+    if !ok { note("色と背景は、サイトの面がないので開けません。プロジェクトのサイトを開いてから選んでください。") }
+  }
+  // サイトの文字の種類（prefs.json の font）。開いているサイトの面には、その場で当てる。
+  static let fonts: [(String, String)] = [("", "標準"), ("mono", "等幅"), ("sans", "ゴシック"), ("maru", "丸ゴシック"), ("mincho", "明朝")]
+  func fontPopup() -> NSPopUpButton {
+    let pop = NSPopUpButton(); pop.controlSize = .large
+    pop.addItems(withTitles: SettingsController.fonts.map { $0.1 })
+    let cur = LocalAPI.prefs()["font"] as? String ?? ""
+    pop.selectItem(at: SettingsController.fonts.firstIndex { $0.0 == cur } ?? 0)
+    pop.target = self; pop.action = #selector(siteFontChanged(_:))
+    pop.isEnabled = main?.sitePane() != nil || LocalAPI.base() != nil
+    return pop
+  }
+  @objc func siteFontChanged(_ p: NSPopUpButton) {
+    let v = SettingsController.fonts[max(0, p.indexOfSelectedItem)].0
+    let panes = main?.sitePanes() ?? []
+    if panes.isEmpty { LocalAPI.call("/prefs", post: ["font": v]) { _ in } }
+    for pane in panes { pane.web.evaluateJavaScript("typeof setFont === 'function' && setFont('\(v)')") }
+  }
+
+  // ---- ヘルプ ----
+  func help() {
+    let ok = main?.sitePane() != nil
+    let b = ActionButton("使い方を開く") { [weak self] in self?.runInSite("typeof openGuide === 'function' && openGuide()") }; b.isEnabled = ok
+    group([row("使い方", "画面の見方と、よく使う操作の説明を、サイトの中で開きます", b)])
     if !ok { note("サイトの面がないので開けません。プロジェクトのサイトを開いてから選んでください。") }
   }
 
@@ -1282,6 +1309,8 @@ final class MainController: NSWindowController, NSWindowDelegate, NSMenuItemVali
     for t in tabs { for p in t.panes where p.isTerm { p.web.evaluateJavaScript(TermPrefs.js) } }
     for f in floats where f.pane.isTerm { f.pane.web.evaluateJavaScript(TermPrefs.js) }
   }
+  // サイトを出している面すべて（浮かせた面も）
+  func sitePanes() -> [Pane] { (tabs.flatMap { $0.panes } + floats.map { $0.pane }).filter { !$0.isTerm && $0.baseURL != nil } }
   // サイトを出している面（選んでいる面を先に）
   func sitePane() -> Pane? {
     let isSite = { (p: Pane) in !p.isTerm && p.baseURL != nil }
