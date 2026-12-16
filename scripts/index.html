@@ -2,7 +2,7 @@
 <html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>開発の現状（ローカル）</title>
-<script>(function(){var d=document.documentElement,m=localStorage.getItem("theme")||"light",a=localStorage.getItem("accent");d.dataset.theme=m==="system"?(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"):(m==="dark"?"dark":"light");if(/^#[0-9a-f]{6}$/i.test(a||""))d.style.setProperty("--accent",a);})();</script>
+<script>window.PREFS=/*PREFS*/{};(function(){var d=document.documentElement,m=PREFS.theme||"light",a=PREFS.accent;d.dataset.theme=m==="system"?(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"):(m==="dark"?"dark":"light");if(/^#[0-9a-f]{6}$/i.test(a||""))d.style.setProperty("--accent",a);})();</script>
 <style>
 /* 暗い地に細い線。選んでいる行は少し明るい地にする。キーの印は小さな角丸の札。 */
 :root {
@@ -161,6 +161,54 @@ body.side-off .pane { max-width:1480px; }
 .notepop input[type=checkbox] { accent-color:var(--accent); width:15px; height:15px; }
 .notepop .note-msg { font-size:12px; color:var(--sub); margin:6px 9px; line-height:1.6; }
 .notepop .note-msg.ng { color:var(--bad); }
+/* はじめの案内 */
+.wz { position:fixed; inset:0; z-index:60; display:grid; place-items:center; padding:24px; background:color-mix(in srgb, var(--bg) 55%, transparent); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); }
+.wz[hidden] { display:none; }
+.wz-box { width:min(760px, 100%); height:min(520px, calc(100vh - 48px)); display:grid; grid-template-columns:190px 1fr; background:var(--glass3); backdrop-filter:blur(30px) saturate(160%); -webkit-backdrop-filter:blur(30px) saturate(160%); border:1px solid var(--line2); border-radius:16px; box-shadow:0 30px 80px var(--shadow); overflow:hidden; }
+.wz-steps { list-style:none; margin:0; padding:22px 12px; border-right:1px solid var(--line); background:var(--fill0); counter-reset:wz; }
+.wz-steps li { counter-increment:wz; display:flex; align-items:center; gap:10px; padding:8px 10px; border-radius:8px; font-size:13px; color:var(--faint); }
+.wz-steps li::before { content:counter(wz); display:inline-grid; place-items:center; width:20px; height:20px; border-radius:50%; font-size:11px; background:var(--fill); color:var(--sub); }
+.wz-steps li.done { color:var(--sub); }
+.wz-steps li.done::before { content:"✓"; background:color-mix(in srgb, var(--accent) 18%, transparent); color:var(--accent); }
+.wz-steps li.cur { background:var(--sel); color:var(--text); font-weight:500; }
+.wz-steps li.cur::before { background:var(--accent); color:#fff; }
+.wz-main { display:flex; flex-direction:column; min-width:0; min-height:0; }
+.wz-main section { flex:1; overflow:auto; padding:30px 34px 10px; }
+.wz-kicker { margin:0 0 6px; font-size:12px; color:var(--accent); font-weight:600; }
+.wz-main h1 { margin:0 0 8px; font-size:22px; letter-spacing:.01em; }
+.wz-lead { margin:0 0 18px; color:var(--sub); font-size:13.5px; line-height:1.75; }
+.wz-lead b { color:var(--text); }
+.wz-list, .wz-keys { list-style:none; margin:0; padding:0; border-top:1px solid var(--line); }
+.wz-list li, .wz-keys li { display:flex; gap:16px; align-items:baseline; padding:10px 2px; border-bottom:1px solid var(--line); font-size:13px; }
+.wz-list b { width:88px; flex:none; font-weight:500; }
+.wz-list span { color:var(--sub); }
+.wz-keys li span { width:88px; flex:none; display:inline-flex; gap:3px; }
+.wz-switch { display:flex; align-items:center; gap:12px; padding:12px 14px; border:1px solid var(--line2); border-radius:10px; background:var(--panel); cursor:pointer; font-size:14px; margin-bottom:10px; }
+.wz-switch input { position:absolute; opacity:0; width:1px; height:1px; }
+.wz-switch .sw { position:relative; width:36px; height:21px; border-radius:11px; background:var(--raise2); border:1px solid var(--line2); transition:background .15s; flex:none; }
+.wz-switch .sw::after { content:""; position:absolute; top:2px; left:2px; width:15px; height:15px; border-radius:50%; background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.3); transition:transform .15s; }
+.wz-switch input:checked + .sw { background:var(--accent); border-color:var(--accent); }
+.wz-switch input:checked + .sw::after { transform:translateX(15px); }
+.wz-switch input:focus-visible + .sw { outline:2px solid var(--blue); outline-offset:2px; }
+.wz-kinds label { display:flex; align-items:center; gap:10px; padding:5px 4px; font-size:13px; cursor:pointer; }
+.wz-kinds input { accent-color:var(--accent); width:15px; height:15px; }
+.wz-kinds.off { opacity:.45; pointer-events:none; }
+.wz-msg { font-size:12.5px; color:var(--sub); line-height:1.7; margin:10px 0; }
+.wz-msg.ng { color:var(--bad); }
+.wz-theme .pop-h { margin-left:0; }
+.wz-theme .seg3, .wz-theme .swatches { margin-left:0; margin-right:0; }
+.wz-theme .theme-note { margin-left:0; }
+.wz-pins { list-style:none; margin:0; padding:0; border-top:1px solid var(--line); counter-reset:p; }
+.wz-pins li { counter-increment:p; display:flex; gap:12px; align-items:baseline; padding:8px 2px; border-bottom:1px solid var(--line); font-size:13px; }
+.wz-pins li::before { content:counter(p); width:16px; flex:none; color:var(--faint); font-size:12px; text-align:right; }
+.wz-pins .t { flex:1; min-width:0; }
+.wz-pins .t small { display:block; color:var(--faint); font-size:11.5px; }
+.wz-pins .st { font-size:12px; color:var(--green); white-space:nowrap; }
+.wz-pins .st.ng { color:var(--bad); }
+.wz-foot { display:flex; align-items:center; gap:8px; padding:14px 20px; border-top:1px solid var(--line); }
+.wz-foot .grow { flex:1; }
+.wz-foot .btn.primary kbd { background:color-mix(in srgb, var(--primary-fg) 18%, transparent); color:inherit; }
+@media (max-width: 640px) { .wz-box { grid-template-columns:1fr; } .wz-steps { display:none; } .wz-main section { padding:22px 20px 8px; } }
 /* 見た目と色の窓 */
 .themepop { width:min(320px, calc(100vw - 24px)); }
 .seg3 { display:grid; grid-template-columns:repeat(3, 1fr); gap:2px; margin:4px 8px 10px; padding:2px; border-radius:9px; background:var(--fill); }
@@ -533,11 +581,72 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
 </div>
 
 <div class="pop themepop" id="themepop" role="dialog" aria-label="見た目と色" hidden>
-  <div class="pop-h">見た目</div>
-  <div class="seg3" id="theme-mode"><button type="button" data-m="light">ライト</button><button type="button" data-m="dark">ダーク</button><button type="button" data-m="system">Mac と同じ</button></div>
-  <div class="pop-h">色<small>選んでいる所や印の色</small></div>
-  <div class="swatches" id="swatches"></div>
-  <p class="theme-note"><span id="theme-cur"></span>　<button type="button" id="accent-reset">はじめの色に戻す</button></p>
+  <div class="theme-ctl"></div>
+</div>
+
+<div class="wz" id="wz" role="dialog" aria-modal="true" aria-labelledby="wz-title" hidden>
+ <div class="wz-box">
+  <ol class="wz-steps" id="wz-steps"><li>ようこそ</li><li>お知らせ</li><li>見た目</li><li>資料の確認</li><li>はじめる</li></ol>
+  <div class="wz-main">
+   <section data-s="0">
+    <p class="wz-kicker">はじめの案内</p>
+    <h1 id="wz-title">開発の現状へようこそ</h1>
+    <p class="wz-lead"><b id="wz-proj"></b> の開発の様子を、この画面で自動で更新しながら見られます。はじめに、お知らせと見た目を決めて、資料がそろっているかを確かめます。あとからいつでも変えられます。</p>
+    <ul class="wz-list">
+     <li><b>手元の作業</b><span>ブランチ・コミットしていない変更・AI（Claude Code・Codex）の動き</span></li>
+     <li><b>本番</b><span>サイトが応答しているか、動いている版、応答時間</span></li>
+     <li><b>GitHub</b><span>PR・CI・マージ</span></li>
+     <li><b>資料</b><span>プロジェクトの .md と .html。直すとすぐ表示が変わります</span></li>
+    </ul>
+   </section>
+   <section data-s="1" hidden>
+    <p class="wz-kicker">1 / 3</p>
+    <h1>お知らせ</h1>
+    <p class="wz-lead">この画面を見ていないときに、変化をデスクトップに出します。</p>
+    <label class="wz-switch"><input type="checkbox" id="wz-note-on" role="switch"><span class="sw"></span><b>お知らせを受け取る</b></label>
+    <div class="wz-kinds" id="wz-kinds">
+     <label><input type="checkbox" data-k="ai"> AI の作業が終わったとき</label>
+     <label><input type="checkbox" data-k="sites"> 本番が止まった・戻った・版が変わったとき</label>
+     <label><input type="checkbox" data-k="github"> PR が出た・マージされたとき</label>
+     <label><input type="checkbox" data-k="local"> 手元で新しいコミットができたとき</label>
+     <label><input type="checkbox" data-k="docs"> 資料が直されたとき</label>
+    </div>
+    <p class="wz-msg" id="wz-note-msg"></p>
+    <button type="button" class="btn" id="wz-note-test">試しに1件出す</button>
+   </section>
+   <section data-s="2" hidden>
+    <p class="wz-kicker">2 / 3</p>
+    <h1>見た目</h1>
+    <p class="wz-lead">明るさと色を選びます。右上の色の丸から、いつでも変えられます。</p>
+    <div class="theme-ctl wz-theme"></div>
+   </section>
+   <section data-s="3" hidden>
+    <p class="wz-kicker">3 / 3</p>
+    <h1>資料の確認</h1>
+    <p class="wz-lead" id="wz-docs-lead"></p>
+    <ol class="wz-pins" id="wz-pins"></ol>
+    <p class="wz-msg" id="wz-docs-msg"></p>
+   </section>
+   <section data-s="4" hidden>
+    <p class="wz-kicker">準備ができました</p>
+    <h1>はじめましょう</h1>
+    <p class="wz-lead">よく使うキーです。</p>
+    <ul class="wz-keys">
+     <li><span><kbd>⌘</kbd><kbd>K</kbd></span>画面・資料・プロジェクト・操作を探す</li>
+     <li><span><kbd>1</kbd>〜<kbd>6</kbd></span>画面を切り替える</li>
+     <li><span><kbd>J</kbd><kbd>K</kbd></span>次・前の資料</li>
+     <li><span><kbd>¥</kbd></span>左の一覧を閉じる・出す</li>
+    </ul>
+    <p class="wz-msg">この案内は、<kbd>⌘</kbd><kbd>K</kbd> の「はじめの案内をもう一度見る」から、いつでも見直せます。</p>
+   </section>
+   <div class="wz-foot">
+    <button type="button" class="ab" id="wz-skip">スキップ</button>
+    <span class="grow"></span>
+    <button type="button" class="btn" id="wz-back">戻る</button>
+    <button type="button" class="btn primary" id="wz-next">次へ <kbd>⏎</kbd></button>
+   </div>
+  </div>
+ </div>
 </div>
 
 <div class="cmdk" id="cmdk" hidden><div class="cmdk-box" role="dialog" aria-label="なんでも探す">
@@ -1119,37 +1228,49 @@ setSide(localStorage.getItem(SIDE_KEY) === "1");
 // 見た目はライト（初め）・ダーク・Mac に合わせる。色は選んでいる所や印の色。どちらも覚えておき、どのプロジェクトでも同じにする。
 const COLORS = [["赤", "#ef4f4f"], ["橙", "#f07a2a"], ["黄", "#d9a01c"], ["緑", "#28a35a"], ["青", "#2f7ae5"], ["藍", "#5b5bd6"], ["紫", "#8b5cf6"], ["桃", "#e0559b"], ["灰", "#6b6b73"]];
 const darkMq = matchMedia("(prefers-color-scheme: dark)"), themePop = $("#themepop");
-const themeMode = () => localStorage.getItem("theme") || "light";
+// 好みはサーバー（ホームの .dev-status/prefs.json）に置く。どのプロジェクトのページでも同じになる。
+function savePref(patch) {
+  Object.assign(PREFS, patch);
+  return fetch("/prefs", { method: "POST", headers: { "content-type": "application/json", "x-memo": "1" }, body: JSON.stringify(patch) }).then(r => r.json()).then(p => Object.assign(PREFS, p)).catch(() => {});
+}
+const themeMode = () => PREFS.theme || "light";
 function redraw() { if (lastState) { setSeries(lastState); drawBars(lastState); } if (lastSeries) { drawFigs(lastSeries); drawLine(lastSeries); } }
 function applyTheme() {
   const m = themeMode(), d = document.documentElement;
   d.dataset.theme = m === "system" ? (darkMq.matches ? "dark" : "light") : m === "dark" ? "dark" : "light";
-  const a = localStorage.getItem("accent");
+  const a = PREFS.accent;
   if (/^#[0-9a-f]{6}$/i.test(a || "")) d.style.setProperty("--accent", a); else d.style.removeProperty("--accent");
   themeUi(); redraw();
 }
-function setTheme(m) { localStorage.setItem("theme", m); applyTheme(); }
-function setAccent(c) { if (c) localStorage.setItem("accent", c); else localStorage.removeItem("accent"); applyTheme(); }
+function setTheme(m) { savePref({ theme: m }); applyTheme(); }
+function setAccent(c) { savePref({ accent: c || "" }); applyTheme(); }
 darkMq.addEventListener("change", () => { if (themeMode() === "system") applyTheme(); });
+// 見た目の操作。右上の窓と、はじめの案内の両方に同じものを描く（.theme-ctl の中）。
 function themeUi() {
-  const m = themeMode(), a = (localStorage.getItem("accent") || "").toLowerCase();
-  $("#theme-mode").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.m === m)));
-  const known = COLORS.find(c => c[1] === a);
-  $("#swatches").innerHTML = COLORS.map(([n, c]) => `<button type="button" style="--c:${c}" data-c="${c}" title="${n}" aria-label="${n}" aria-pressed="${c === a}"></button>`).join("")
-    + `<button type="button" class="custom" title="好きな色を選ぶ" aria-label="好きな色を選ぶ" aria-pressed="${!!a && !known}" style="--c:${a || "#888"}"><input type="color" id="accent-pick" value="${a || "#ef4f4f"}"></button>`;
-  $("#theme-cur").textContent = !a ? "いまは、はじめの色です。" : known ? `いまは「${known[0]}」です。` : `いまは ${a} です。`;
-  $("#accent-reset").hidden = !a;
+  const m = themeMode(), a = (PREFS.accent || "").toLowerCase(), known = COLORS.find(c => c[1] === a);
+  const html = `<div class="pop-h">見た目</div>
+  <div class="seg3 theme-mode">${[["light", "ライト"], ["dark", "ダーク"], ["system", "Mac と同じ"]].map(([k, n]) => `<button type="button" data-m="${k}" aria-pressed="${k === m}">${n}</button>`).join("")}</div>
+  <div class="pop-h">色<small>選んでいる所や印の色</small></div>
+  <div class="swatches">${COLORS.map(([n, c]) => `<button type="button" style="--c:${c}" data-c="${c}" title="${n}" aria-label="${n}" aria-pressed="${c === a}"></button>`).join("")}<button type="button" class="custom" title="好きな色を選ぶ" aria-label="好きな色を選ぶ" aria-pressed="${!!a && !known}" style="--c:${a || "#888"}"><input type="color" class="accent-pick" value="${a || "#ef4f4f"}"></button></div>
+  <p class="theme-note"><span>${!a ? "いまは、はじめの色です。" : known ? `いまは「${known[0]}」です。` : `いまは ${a} です。`}</span>${a ? '　<button type="button" class="accent-reset">はじめの色に戻す</button>' : ""}</p>`;
+  document.querySelectorAll(".theme-ctl").forEach(el => {
+    if (el.contains(document.activeElement) && document.activeElement.classList.contains("accent-pick")) return; // 色を選んでいる途中は描き直さない
+    const f = document.activeElement?.closest?.(".theme-ctl") === el ? (document.activeElement.dataset.m ? `[data-m="${document.activeElement.dataset.m}"]` : document.activeElement.dataset.c ? `[data-c="${document.activeElement.dataset.c}"]` : "") : "";
+    el.innerHTML = html; if (f) el.querySelector(f)?.focus();
+  });
 }
-$("#theme-mode").onclick = e => { const b = e.target.closest("button"); if (b) setTheme(b.dataset.m); };
-$("#swatches").onclick = e => { const b = e.target.closest("button[data-c]"); if (b) setAccent(b.dataset.c); };
+document.addEventListener("click", e => {
+  if (!e.target.closest?.(".theme-ctl")) return;
+  const m = e.target.closest("[data-m]"), c = e.target.closest("button[data-c]");
+  if (m) setTheme(m.dataset.m); else if (c) setAccent(c.dataset.c); else if (e.target.closest(".accent-reset")) setAccent("");
+});
 // 好きな色：動かしている間も色を変え、離したら覚える
-$("#swatches").addEventListener("input", e => { if (e.target.id === "accent-pick") document.documentElement.style.setProperty("--accent", e.target.value); });
-$("#swatches").addEventListener("change", e => { if (e.target.id === "accent-pick") setAccent(e.target.value.toLowerCase()); });
-$("#accent-reset").onclick = () => setAccent("");
+document.addEventListener("input", e => { if (e.target.classList?.contains("accent-pick")) document.documentElement.style.setProperty("--accent", e.target.value); });
+document.addEventListener("change", e => { if (e.target.classList?.contains("accent-pick")) { e.target.blur(); setAccent(e.target.value.toLowerCase()); } });
 function openTheme() {
   const r = $("#theme-btn").getBoundingClientRect(); themeUi(); themePop.hidden = false;
   themePop.style.left = Math.max(12, Math.min(r.right - themePop.offsetWidth, innerWidth - themePop.offsetWidth - 12)) + "px"; themePop.style.top = (r.bottom + 8) + "px";
-  $("#theme-btn").setAttribute("aria-expanded", "true"); $("#theme-mode [aria-pressed=true]")?.focus();
+  $("#theme-btn").setAttribute("aria-expanded", "true"); themePop.querySelector(".theme-mode [aria-pressed=true]")?.focus();
 }
 function closeTheme() { themePop.hidden = true; $("#theme-btn").setAttribute("aria-expanded", "false"); }
 $("#theme-btn").onclick = () => themePop.hidden ? openTheme() : closeTheme();
@@ -1157,8 +1278,8 @@ document.addEventListener("pointerdown", e => { if (!themePop.hidden && !themePo
 themeUi();
 // ---- お知らせ（デスクトップ通知） ----
 // ブラウザの通知を使う。同じ知らせは tag で1つにまとまるので、タブを2つ開いていても二重に出ない。
-const NOTE_KEY = "notify:" + CONFIG.root, canNote = "Notification" in window;
-let noteCfg = Object.assign({ on: false, ai: true, sites: true, github: true, local: false, docs: false }, JSON.parse(localStorage.getItem(NOTE_KEY) || "{}"));
+const canNote = "Notification" in window;
+let noteCfg = Object.assign({ on: false, ai: true, sites: true, github: true, local: false, docs: false }, PREFS.notify || {});
 const notePop = $("#notepop");
 function noteUi() {
   const perm = canNote ? Notification.permission : "unsupported", live = noteCfg.on && perm === "granted";
@@ -1170,9 +1291,10 @@ function noteUi() {
   m.className = "note-msg" + (perm === "denied" || perm === "unsupported" ? " ng" : "");
   m.textContent = perm === "unsupported" ? "このブラウザはお知らせに対応していません。"
     : perm === "denied" ? "ブラウザでお知らせが止められています。アドレス欄の左の印から、このページのお知らせを「許可」にしてください。"
+    : noteCfg.on && perm === "default" ? "このページでは、まだお知らせが許可されていません。「試しに1件出す」を押すと、ブラウザが許可を聞きます。"
     : live ? "Mac で出ないときは、システム設定 → 通知 で、使っているブラウザの通知を許可してください。" : "";
 }
-function noteSave() { localStorage.setItem(NOTE_KEY, JSON.stringify(noteCfg)); noteUi(); }
+function noteSave() { savePref({ notify: noteCfg }); noteUi(); }
 function notify(kind, title, body, tag, always) {
   if (!canNote || Notification.permission !== "granted" || (!always && (!noteCfg.on || !noteCfg[kind]))) return;
   if (!always && document.visibilityState === "visible" && document.hasFocus()) return; // 見ているときは出さない
@@ -1209,6 +1331,64 @@ function noteAi(a) {
   aiPrev = cur;
 }
 noteUi();
+// ---- はじめの案内 ----
+// その人がまだ一度も見ていないときだけ、最初に出す（見たかどうかはホームの .dev-status/prefs.json に残る）。
+const wz = $("#wz"), WZ_N = 5; let wzStep = 0, wzPrevFocus = null;
+function wzNoteUi() {
+  const perm = canNote ? Notification.permission : "unsupported";
+  $("#wz-note-on").checked = noteCfg.on && perm !== "denied";
+  $("#wz-kinds").classList.toggle("off", !$("#wz-note-on").checked);
+  $("#wz-kinds").querySelectorAll("[data-k]").forEach(c => c.checked = !!noteCfg[c.dataset.k]);
+  const m = $("#wz-note-msg");
+  m.className = "wz-msg" + (perm === "denied" || perm === "unsupported" ? " ng" : "");
+  m.textContent = perm === "unsupported" ? "このブラウザはお知らせに対応していません。この手順は飛ばしてかまいません。"
+    : perm === "denied" ? "ブラウザでお知らせが止められています。アドレス欄の左の印から、このページのお知らせを「許可」にしてください。"
+    : perm === "granted" && noteCfg.on ? "受け取ります。Mac で出ないときは、システム設定 → 通知 で、使っているブラウザを許可してください。"
+    : "オンにすると、ブラウザがお知らせの許可を聞きます。「許可」を選んでください。";
+}
+$("#wz-note-on").onchange = async e => {
+  noteCfg.on = e.target.checked;
+  if (noteCfg.on && canNote && Notification.permission === "default") { try { await Notification.requestPermission(); } catch {} }
+  noteSave(); wzNoteUi();
+};
+$("#wz-kinds").querySelectorAll("[data-k]").forEach(c => c.onchange = () => { noteCfg[c.dataset.k] = c.checked; noteSave(); });
+$("#wz-note-test").onclick = async () => { await $("#note-test").onclick(); wzNoteUi(); };
+function wzDocs() {
+  const bad = PINS.filter(p => !p.ok);
+  $("#wz-docs-lead").textContent = PINS.length
+    ? `必須の資料が ${PINS.length} 件あります。ほかに、${CONFIG.docsDir === "." ? "プロジェクトの中" : CONFIG.docsDir + " の中"}の資料が ${DOCS.length} 件あります。`
+    : `必須の資料はまだ決まっていません。${CONFIG.docsDir === "." ? "プロジェクトの中" : CONFIG.docsDir + " の中"}の資料が ${DOCS.length} 件あります。`;
+  $("#wz-pins").innerHTML = PINS.map(p => `<li><span class="t">${esc(p.title)}<small>${esc(p.path)}</small></span><span class="st${p.ok ? "" : " ng"}">${p.ok ? "見つかりました" : "見つかりません"}</span></li>`).join("");
+  const m = $("#wz-docs-msg");
+  m.className = "wz-msg" + (bad.length ? " ng" : "");
+  m.textContent = bad.length ? `${bad.length} 件の資料が、書いてある場所に見つかりません。${CONFIG.dataDir}/config.json の docs.pinned に書いた場所を確かめてください。`
+    : PINS.length ? "必須の資料はすべてそろっています。" : `必須の資料は ${CONFIG.dataDir}/config.json の docs.pinned に、資料の場所を並べると決められます。`;
+}
+function wzShow(i) {
+  wzStep = Math.max(0, Math.min(WZ_N - 1, i));
+  wz.querySelectorAll("section[data-s]").forEach(s => s.hidden = +s.dataset.s !== wzStep);
+  $("#wz-steps").querySelectorAll("li").forEach((li, k) => { li.className = k < wzStep ? "done" : k === wzStep ? "cur" : ""; });
+  $("#wz-back").hidden = wzStep === 0;
+  $("#wz-skip").hidden = wzStep === WZ_N - 1;
+  $("#wz-next").firstChild.textContent = wzStep === 0 ? "はじめる " : wzStep === WZ_N - 1 ? "使いはじめる " : "次へ ";
+  if (wzStep === 1) wzNoteUi(); if (wzStep === 2) themeUi(); if (wzStep === 3) wzDocs();
+  $("#wz-next").focus();
+}
+function openWz() { closePop(); closeNote(); closeTheme(); if (!$("#cmdk").hidden) closeCmdk(); wzPrevFocus = document.activeElement; $("#wz-proj").textContent = CONFIG.title; wz.hidden = false; wzShow(0); }
+function closeWz() { wz.hidden = true; savePref({ welcomed: true }); noteUi(); (wzPrevFocus && wzPrevFocus.focus ? wzPrevFocus : document.body).focus?.(); }
+$("#wz-next").onclick = () => wzStep === WZ_N - 1 ? closeWz() : wzShow(wzStep + 1);
+$("#wz-back").onclick = () => wzShow(wzStep - 1);
+$("#wz-skip").onclick = closeWz;
+wz.addEventListener("keydown", e => {
+  if (e.key === "Escape") { e.preventDefault(); closeWz(); return; }
+  if (e.key === "Enter" && !e.isComposing && !e.target.closest("button, input, label")) { e.preventDefault(); $("#wz-next").click(); }
+  // 案内の中だけを Tab で回る
+  if (e.key === "Tab") {
+    const f = [...wz.querySelectorAll("button, input, [tabindex]")].filter(x => !x.disabled && x.offsetParent !== null);
+    if (f.length && e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
+    else if (f.length && !e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+  }
+});
 // ---- なんでも探す（⌘K） ----
 const cmdk = $("#cmdk"), cmdkQ = $("#cmdk-q"), cmdkList = $("#cmdk-list");
 let cmdkItems = [], cmdkSel = 0, cmdkBack = null;
@@ -1225,6 +1405,7 @@ function cmdkAll() {
   const dark = document.documentElement.dataset.theme === "dark";
   items.push({ sec: "操作", t: dark ? "ライトモードにする" : "ダークモードにする", run: () => setTheme(dark ? "light" : "dark") });
   items.push({ sec: "操作", t: "見た目と色を変える", r: "好きな色を選ぶ", run: () => openTheme() });
+  items.push({ sec: "操作", t: "はじめの案内をもう一度見る", r: "お知らせ・見た目・資料の確認", run: () => openWz() });
   items.push({ sec: "操作", t: "プロジェクトを追加する", run: () => { openPop(); showAdd(); } });
   items.push({ sec: "操作", t: "メモを書く", r: "6", run: () => { showTab("memo"); memoEl.focus(); } });
   if (typeof openNote === "function") items.push({ sec: "操作", t: "お知らせの設定", run: () => openNote() });
@@ -1257,6 +1438,7 @@ cmdk.addEventListener("pointerdown", e => { if (e.target === cmdk) closeCmdk(); 
 $("#cmdk-open").onclick = openCmdk; $("#cmdk-open2").onclick = openCmdk;
 // 1〜6 で画面を切り替え、/ で資料を探す、J・K で次・前の資料、Esc で閉じる
 document.addEventListener("keydown", e => {
+  if (!wz.hidden) return; // はじめの案内を出している間は、ほかのキーを効かせない
   if ((e.metaKey || e.ctrlKey) && !e.altKey && (e.key === "k" || e.key === "K")) { e.preventDefault(); if (cmdk.hidden) openCmdk(); else closeCmdk(); return; }
   if (!cmdk.hidden) return;
   if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
@@ -1273,5 +1455,6 @@ document.addEventListener("keydown", e => {
   else if (curTab === "docs" && /^[kK]$/.test(e.key)) docStep(-1);
 });
 setInterval(() => fetch("/state").then(r => r.json()).then(render).catch(() => {}), 60000); // 「○分前」を進める
+if (!PREFS.welcomedAt) openWz(); // まだ一度も案内を見ていない人にだけ出す
 </script>
 </body></html>

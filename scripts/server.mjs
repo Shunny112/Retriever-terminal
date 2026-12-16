@@ -464,6 +464,19 @@ async function memoRoute(req, res, u) {
 // 動いているかどうかは、それぞれのプロジェクトの .dev-status/server.json とプロセス番号で確かめる。
 const REG_DIR = process.env.DEV_STATUS_HOME ? path.resolve(process.env.DEV_STATUS_HOME) : path.join(os.homedir(), ".dev-status");
 const REG = path.join(REG_DIR, "projects.json");
+// その人の好み（見た目・色・お知らせ・はじめの案内を見たか）。プロジェクトごとにポートが違ってもそろうように、ホームの .dev-status に置く。
+const PREFS = path.join(REG_DIR, "prefs.json");
+function readPrefs() { try { const p = JSON.parse(fs.readFileSync(PREFS, "utf8")); return p && typeof p === "object" && !Array.isArray(p) ? p : {}; } catch { return {}; } }
+const NOTE_KINDS = ["on", "ai", "sites", "github", "local", "docs"];
+function savePrefs(patch) {
+  const p = readPrefs();
+  if (["light", "dark", "system"].includes(patch.theme)) p.theme = patch.theme;
+  if (patch.accent === "" || /^#[0-9a-f]{6}$/i.test(patch.accent || "")) p.accent = String(patch.accent).toLowerCase();
+  if (patch.welcomed === true) p.welcomedAt = now();
+  if (patch.welcomed === false) delete p.welcomedAt;
+  if (patch.notify && typeof patch.notify === "object") { p.notify = {}; for (const k of NOTE_KINDS) p.notify[k] = !!patch.notify[k]; }
+  fs.mkdirSync(REG_DIR, { recursive: true }); writeAtomic(PREFS, JSON.stringify(p, null, 1)); return p;
+}
 const readReg = () => { try { const r = JSON.parse(fs.readFileSync(REG, "utf8")); return r && typeof r === "object" && !Array.isArray(r) ? r : {}; } catch { return {}; } };
 function register() {
   try {
@@ -558,8 +571,14 @@ const server = http.createServer(async (req, res) => {
     let body; try { body = JSON.parse(await readBody(req, 8192)); } catch { return json(400, { error: "bad body" }); }
     try { const root = body.add ? addProject(body.root) : String(body.root || ""); return json(200, { url: await startProject(root) }); } catch (e) { return json(400, { error: e.message }); }
   }
+  if (u.pathname === "/prefs" && req.method === "POST") {
+    const json = (code, obj) => { res.writeHead(code, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(obj)); };
+    if (!sameSite(req)) return json(403, { error: "forbidden" });
+    let body; try { body = JSON.parse(await readBody(req, 4096)); } catch { return json(400, { error: "bad body" }); }
+    try { return json(200, savePrefs(body || {})); } catch (e) { return json(500, { error: e.message }); }
+  }
   if (u.pathname === "/memo" || u.pathname.startsWith("/memo/")) { if ((await memoRoute(req, res, u)) !== false) return; }
-  if (u.pathname === "/") { res.writeHead(200, { "content-type": TYPES[".html"], "cache-control": "no-store" }); return res.end(page.replace("/*CONFIG*/{}", pageConfig())); }
+  if (u.pathname === "/") { res.writeHead(200, { "content-type": TYPES[".html"], "cache-control": "no-store" }); return res.end(page.replace("/*CONFIG*/{}", pageConfig()).replace("/*PREFS*/{}", () => JSON.stringify(readPrefs()).replace(/</g, "\\u003c"))); }
   if (u.pathname === "/series") {
     const R = { "1h": 3600e3, "6h": 6 * 3600e3, "24h": 24 * 3600e3, "7d": 7 * 24 * 3600e3 }[u.searchParams.get("range")] || 3600e3;
     res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }); return res.end(JSON.stringify(series(R)));
