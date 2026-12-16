@@ -251,8 +251,12 @@ enum TermPrefs {
 enum LocalAPI {
   static func base() -> URL? {
     for p in Backend.projects() where p.running {
+      // server.json はプロジェクトのフォルダにあるので、そのまま信じない。このパソコンの中（127.0.0.1・localhost）の http で、
+      // ポートとプロジェクトの場所が書いてあるとおりのときだけ使う（よそのサーバーに設定を送らないように）。
       if let d = try? Data(contentsOf: URL(fileURLWithPath: p.root).appendingPathComponent(".dev-status/server.json")),
-         let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let s = j["url"] as? String, let u = URL(string: s) { return u }
+         let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let s = j["url"] as? String, let u = URL(string: s),
+         u.scheme == "http", u.host == "127.0.0.1" || u.host == "localhost", let port = (j["port"] as? NSNumber)?.intValue,
+         (1024...65535).contains(port), u.port == port, (j["project"] as? String) == p.root { return URL(string: "http://\(u.host!):\(port)/") }
     }
     return nil
   }
