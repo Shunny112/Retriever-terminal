@@ -130,7 +130,8 @@ body.side-off .pane { max-width:1480px; }
 .searchbar { flex:1; max-width:640px; display:flex; align-items:center; gap:10px; height:34px; padding:0 8px 0 12px; border:1px solid var(--line2); border-radius:10px; background:var(--raise); color:var(--faint); cursor:pointer; text-align:left; font-size:13.5px; }
 .searchbar:hover { background:var(--raise2); color:var(--sub); }
 .searchbar svg { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; }
-.searchbar span { flex:1; }
+.searchbar { min-width:0; }
+.searchbar span { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .actionbar { position:fixed; left:var(--side); right:0; bottom:0; z-index:20; height:var(--bar); display:flex; align-items:center; gap:4px; padding:0 8px 0 18px; background:var(--glass3); border-top:1px solid var(--line); font-size:12px; color:var(--sub); }
 .actionbar .grow { flex:1; min-width:0; display:flex; align-items:center; gap:14px; overflow:hidden; white-space:nowrap; }
 .actionbar .sep { width:1px; height:14px; background:var(--line2); margin:0 6px; flex:none; }
@@ -395,7 +396,7 @@ ol.ev li.new { background:rgba(243,195,79,.07); }
 /* 本番・グラフ */
 .viz { --s1:#2f7ae5; --s2:#e8693a; --s3:#2e9e5b; --grid:var(--line); --crit:var(--bad); position:relative; }
 :root[data-theme="dark"] .viz { --s1:#5aa9ff; --s2:#ff8a5c; --s3:#59d185; }
-.figs { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:14px; }
+.figs { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:8px; margin-bottom:14px; }
 .figs > div { padding:9px 12px; background:var(--raise); border-radius:9px; }
 .figs .k { font-size:12px; color:var(--sub); display:flex; align-items:center; gap:6px; }
 .figs .k i { display:inline-block; width:12px; height:3px; border-radius:2px; }
@@ -477,6 +478,31 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
   .docs aside { position:static; max-height:none; }
   .dochead { position:static; flex-wrap:wrap; }
   .stats { grid-template-columns:1fr; }
+}
+/* さらに狭いとき：選んでいないタブは絵だけにする（名前は読み上げ用に残す） */
+@media (max-width: 820px) {
+  .nav.tabs { scrollbar-width:none; }
+  .nav.tabs::-webkit-scrollbar { display:none; }
+  .nav.tabs button:not([aria-selected="true"]) .lab { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+}
+/* 上の帯：ボタンの文字をしまって絵だけにし、検索の欄に場所を回す */
+@media (max-width: 760px) {
+  .topbar { gap:8px; }
+  #term-l, #refresh-l { display:none; }
+  #term-btn, #refresh { width:32px; padding:0; justify-content:center; }
+  .searchbar kbd { display:none; }
+}
+/* 本番の表：狭いときは、1 サイトずつ縦に並べる（見出しは各行の左に出す） */
+@media (max-width: 640px) {
+  table.stack thead { display:none; }
+  table.stack, table.stack tbody, table.stack tr { display:block; }
+  table.stack tr { padding:10px 14px; border-bottom:1px solid var(--line); }
+  table.stack td { display:grid; grid-template-columns:minmax(6.5em, 32%) 1fr; gap:10px; padding:3px 0; border:0; width:auto !important; }
+  table.stack td::before { content:attr(data-l); color:var(--faint); font-family:var(--sans); font-size:11.5px; line-height:1.7; }
+  table.stack td:first-child { display:block; font-size:14px; font-weight:600; padding-bottom:6px; }
+  table.stack td:first-child::before, table.stack td[colspan]::before { display:none; }
+  table.stack td[colspan] { display:block; }
+  table.stack td.empty-cell { display:none; }
 }
 </style></head><body>
 
@@ -569,7 +595,7 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
 <section class="pane" data-pane="sites" id="sec-sites">
   <h2>本番 <small>本番のサイトに、読み取りだけで問い合わせています</small></h2>
   <div class="card flush">
-    <table>
+    <table class="stack" id="sites-tbl">
       <thead><tr><th style="width:15%">サイト</th><th style="width:14%">応答</th><th>動いている版</th><th style="width:22%">この版を最初に見た時刻</th><th style="width:20%">備考</th></tr></thead>
       <tbody id="sites"></tbody>
     </table>
@@ -995,10 +1021,11 @@ function render(st) {
     if (d.expectAccess) note = r.access ? '<span class="ok">Cloudflare Access あり</span>' : '<span class="ng">Access なしで開ける</span>';
     if (r.error) note = `<span class="ng">${esc(r.error)}</span>`;
     return `<tr><td translate="no"><a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.name)}</a></td>
-      <td>${r.ok ? '<span class="ok">応答あり</span>' : '<span class="ng">応答なし</span>'} <span class="sub">${r.code || ""}</span></td>
-      <td class="mono">${esc(r.version) || "—"}</td>
-      <td>${fmt(r.since)} <span class="sub">${r.since ? "（" + ago(r.since) + "）" : ""}</span></td><td>${note}</td></tr>`;
+      <td><span>${r.ok ? '<span class="ok">応答あり</span>' : '<span class="ng">応答なし</span>'} <span class="sub">${r.code || ""}</span></span></td>
+      <td class="mono"><span>${esc(r.version) || "—"}</span></td>
+      <td><span>${fmt(r.since)} <span class="sub nowrap">${r.since ? "（" + ago(r.since) + "）" : ""}</span></span></td><td${note ? "" : ' class="empty-cell"'}><span>${note}</span></td></tr>`;
   }).join("");
+  stackLabels($("#sites-tbl"));
   $("#repos").innerHTML = ghDefs.map(d => {
     const r = st.repos[d.key] || {};
     const open = (r.open || []).map(p => `<tr><td class="num"><a href="${esc(p.url)}" target="_blank" rel="noopener">#${p.n}</a></td>
@@ -1399,6 +1426,12 @@ function savePref(patch) {
   return fetch("/prefs", { method: "POST", headers: { "content-type": "application/json", "x-memo": "1" }, body: JSON.stringify(patch) }).then(r => r.json()).then(p => Object.assign(PREFS, p)).catch(() => {});
 }
 const themeMode = () => PREFS.theme || "light";
+// 縦に並べる表（table.stack）の各欄に、見出しの名前を付ける（狭い画面で、欄の左に出す）
+function stackLabels(tbl) {
+  if (!tbl) return;
+  const h = [...tbl.querySelectorAll("thead th")].map(th => th.textContent.trim());
+  tbl.querySelectorAll("tbody tr").forEach(tr => { if (tr.children.length === h.length) [...tr.children].forEach((td, i) => { td.dataset.l = h[i]; }); });
+}
 function redraw() { if (lastState) { setSeries(lastState); drawBars(lastState, true); } if (lastSeries) { drawFigs(lastSeries); drawLine(lastSeries); } }
 function applyTheme() {
   const m = themeMode(), d = document.documentElement;
