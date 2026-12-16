@@ -49,6 +49,10 @@ Codex の sandbox では、裏で動くプロセスやネットワーク（gh・
 sh "SKILL_DIR/scripts/stop.sh" <プロジェクト>
 ```
 
+## 新しい版にする
+
+サイトは、GitHub でリリースが付いた版を自動で取りに行って入れ直す（起動して1分後と6時間ごと。`scripts/update.mjs`）。入れ直すと、動いているサーバーは自分のファイルが変わったことに気づき、同じポートで新しい版に入れ替わる。ユーザーに「更新して」と言われたら、画面の下の帯の版を押して「今すぐ確かめる」を案内するか、`curl -s -X POST -H 'x-memo: 1' -H 'content-type: application/json' -d '{}' http://127.0.0.1:<ポート>/update` を実行する。自動の更新は画面の同じ所でオフにできる（`~/.dev-status/prefs.json` の `autoUpdate`）。配る版を決めるのは、作っている人が `sh release.sh <版>` で行う。
+
 ## 設定（`<プロジェクト>/.dev-status/config.json`）
 
 ```json

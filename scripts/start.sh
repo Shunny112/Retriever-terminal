@@ -16,7 +16,7 @@ open_url() {
   return 0
 }
 # この版の印（server.mjs と同じ計算）。動いているサーバーの版と違えば、新しい版に入れ替える。
-BUILD=$(node -e 'const fs=require("fs"),p=require("path");const s=fs.readFileSync(p.join(process.argv[1],"index.html"),"utf8")+fs.readFileSync(p.join(process.argv[1],"server.mjs"),"utf8");let h=0;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;console.log((h>>>0).toString(36))' "$HERE")
+BUILD=$(node -e 'const fs=require("fs"),p=require("path");let s=fs.readFileSync(p.join(process.argv[1],"index.html"),"utf8")+fs.readFileSync(p.join(process.argv[1],"server.mjs"),"utf8");try{s+=fs.readFileSync(p.join(process.argv[1],"..","VERSION"),"utf8")}catch{};let h=0;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;console.log((h>>>0).toString(36))' "$HERE")
 INFO="$PROJ/.dev-status/server.json"
 info() { node -e 'try{console.log(require(process.argv[1])[process.argv[2]]||"")}catch{}' "$INFO" "$1"; }
 if [ -f "$INFO" ]; then

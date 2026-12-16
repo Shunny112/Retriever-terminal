@@ -215,6 +215,17 @@ body.side-off .pane { max-width:1480px; }
 .wz-foot .grow { flex:1; }
 .wz-foot .btn.primary kbd { background:color-mix(in srgb, var(--primary-fg) 18%, transparent); color:inherit; }
 @media (max-width: 640px) { .wz-box { grid-template-columns:1fr; } .wz-steps { display:none; } .wz-main section { padding:22px 20px 8px; } }
+/* 版と自動の更新の窓 */
+.verpop { width:min(340px, calc(100vw - 24px)); }
+.ver-msg { margin:4px 9px 8px; font-size:12.5px; color:var(--sub); line-height:1.7; }
+.ver-msg.ng { color:var(--bad); }
+.ver-msg.new { color:var(--text); }
+.ver-auto { display:flex; gap:10px; align-items:flex-start; padding:7px 9px; border-radius:8px; cursor:pointer; font-size:13px; }
+.ver-auto:hover { background:var(--hover); }
+.ver-auto input { accent-color:var(--accent); width:15px; height:15px; margin-top:3px; }
+.ver-auto small { display:block; color:var(--faint); font-size:11.5px; }
+#ver-btn { font-variant-numeric:tabular-nums; color:var(--faint); }
+#ver-btn:hover, #ver-btn[aria-expanded="true"] { color:var(--text); }
 /* 見た目と色の窓 */
 .themepop { width:min(320px, calc(100vw - 24px)); }
 .seg3 { display:grid; grid-template-columns:repeat(3, 1fr); gap:2px; margin:4px 8px 10px; padding:2px; border-radius:9px; background:var(--fill); }
@@ -574,6 +585,7 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
 </main>
 <div class="actionbar">
   <span class="grow"><span id="conn">接続中</span><span class="checks" title="最後に確かめた時刻"><span>手元<b id="t-local">—</b></span><span>本番<b id="t-sites">—</b></span><span>GitHub<b id="t-repos">—</b></span></span></span>
+  <button type="button" class="ab" id="ver-btn" aria-haspopup="dialog" aria-expanded="false" data-tip="版と自動の更新"></button>
   <button type="button" class="ab" id="cmdk-open2" aria-label="操作（⌘K）">操作<span class="key"><kbd>⌘</kbd><kbd>K</kbd></span></button>
 </div>
 <div class="pop notepop" id="notepop" role="dialog" aria-label="お知らせの設定" hidden>
@@ -657,6 +669,13 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
    </div>
   </div>
  </div>
+</div>
+
+<div class="pop verpop" id="verpop" role="dialog" aria-label="版と自動の更新" hidden>
+  <div class="pop-h">開発の現状 <span id="ver-cur"></span></div>
+  <p class="ver-msg" id="ver-msg"></p>
+  <label class="ver-auto"><input type="checkbox" id="ver-auto"> <span><b>自動で更新する</b><small>リリースされた版が出たら、自動で入れ直します。</small></span></label>
+  <div class="pop-foot"><button type="button" class="btn" id="ver-check">今すぐ確かめる</button></div>
 </div>
 
 <div class="cmdk" id="cmdk" hidden><div class="cmdk-box" role="dialog" aria-label="なんでも探す">
@@ -1381,6 +1400,40 @@ function noteAi(a) {
   aiPrev = cur;
 }
 noteUi();
+// ---- 版と自動の更新 ----
+// リリースされた版だけを、サーバーが自動で入れ直す（scripts/update.mjs）。入れ直すとサーバーが入れ替わり、この画面も読み直す。
+const verPop = $("#verpop"), verBtn = $("#ver-btn");
+verBtn.textContent = CONFIG.version ? "v" + CONFIG.version : "版：不明";
+$("#ver-cur").textContent = CONFIG.version ? "v" + CONFIG.version : "";
+function verRender(u) {
+  const m = $("#ver-msg");
+  $("#ver-auto").checked = u.auto !== false;
+  m.className = "ver-msg" + (u.error ? " ng" : u.updatedTo ? " new" : "");
+  const when = u.checkedAt ? `（${fmt(u.checkedAt).split(" ").pop()} に確かめました）` : "";
+  m.textContent = u.busy ? "確かめています…"
+    : u.error ? u.error
+    : u.updatedTo ? `v${u.updatedTo} に入れ直しました。まもなく画面が新しい版になります。`
+    : !u.checkedAt ? "まだ確かめていません。"
+    : !u.latest ? "まだリリースされた版がありません。" + when
+    : u.latest === u.current ? "いまの版が最新です。" + when
+    : `いまは v${u.current || "?"}、最新のリリースは v${u.latest} です。` + when;
+}
+async function verLoad(post) {
+  if (post) verRender({ busy: true, auto: $("#ver-auto").checked });
+  try { verRender(await (await fetch("/update", post ? { method: "POST", headers: { "content-type": "application/json", "x-memo": "1" }, body: "{}" } : {})).json()); }
+  catch { verRender({ error: "サーバーに問い合わせられませんでした。" }); }
+}
+function openVer() {
+  closeNote(); closeTheme(); verPop.hidden = false;
+  const r = verBtn.getBoundingClientRect();
+  verPop.style.left = Math.max(12, Math.min(r.right - verPop.offsetWidth, innerWidth - verPop.offsetWidth - 12)) + "px"; verPop.style.top = "auto"; verPop.style.bottom = (innerHeight - r.top + 8) + "px";
+  verBtn.setAttribute("aria-expanded", "true"); $("#ver-check").focus(); verLoad(false);
+}
+function closeVer() { verPop.hidden = true; verBtn.setAttribute("aria-expanded", "false"); }
+verBtn.onclick = () => verPop.hidden ? openVer() : closeVer();
+$("#ver-check").onclick = () => verLoad(true);
+$("#ver-auto").onchange = e => savePref({ autoUpdate: e.target.checked });
+document.addEventListener("pointerdown", e => { if (!verPop.hidden && !verPop.contains(e.target) && !verBtn.contains(e.target)) closeVer(); });
 // ---- はじめの案内 ----
 // その人がまだ一度も見ていないときだけ、最初に出す（見たかどうかはホームの .dev-status/prefs.json に残る）。
 const wz = $("#wz"), WZ_N = 5; let wzStep = 0, wzPrevFocus = null;
@@ -1457,6 +1510,7 @@ function cmdkAll() {
   const dark = document.documentElement.dataset.theme === "dark";
   items.push({ sec: "操作", t: dark ? "ライトモードにする" : "ダークモードにする", run: () => setTheme(dark ? "light" : "dark") });
   items.push({ sec: "操作", t: "見た目と色を変える", r: "色・背景", run: () => openTheme() });
+  items.push({ sec: "操作", t: "新しい版を確かめる", r: CONFIG.version ? "いまは v" + CONFIG.version : "", run: () => { openVer(); verLoad(true); } });
   items.push({ sec: "操作", t: "はじめの案内をもう一度見る", r: "お知らせ・見た目・資料の確認", run: () => openWz() });
   items.push({ sec: "操作", t: "プロジェクトを追加する", run: () => { openPop(); showAdd(); } });
   items.push({ sec: "操作", t: "メモを書く", r: "6", run: () => { showTab("memo"); memoEl.focus(); } });
@@ -1497,6 +1551,7 @@ document.addEventListener("keydown", e => {
   if (e.key === "Escape" && !pop.hidden) { closePop(); projBtn.focus(); return; }
   if (e.key === "Escape" && !notePop.hidden) { closeNote(); $("#note-btn").focus(); return; }
   if (e.key === "Escape" && !themePop.hidden) { closeTheme(); $("#theme-btn").focus(); return; }
+  if (e.key === "Escape" && !verPop.hidden) { closeVer(); verBtn.focus(); return; }
   const t = e.target;
   if (t.closest && t.closest("input, textarea, select, [contenteditable]")) { if (e.key === "Escape" && t.id === "docq") t.blur(); return; }
   const tabs = [...document.querySelectorAll(".tabs button")];

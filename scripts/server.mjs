@@ -13,6 +13,7 @@ import { execFile, execFileSync, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { detect, projectRoot } from "./detect.mjs";
 import { createAgentWatcher, recentWorkDirs } from "./agents.mjs";
+import { createUpdater, readVersion } from "./update.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2);
@@ -65,7 +66,7 @@ function macNotify(kind, title, body, key) {
   if (!test) {
     if (Date.now() - BOOT < 20000) return false; // 起動した直後の、最初の確かめ直しでは出さない
     const n = readPrefs().notify || {};
-    if (!n.on || !n[kind]) return false;
+    if (!n.on || (kind !== "update" && !n[kind])) return false;
     if ([...focused.values()].some(Boolean)) return false; // この画面を見ているときは出さない
     const k = key || kind + body, t = Date.now();
     if (noteSeen.get(k) > t - 60000) return false; // 同じ知らせを1分のうちに二度出さない
@@ -520,6 +521,7 @@ function cleanPrefs(src, base = {}) {
   if (["light", "dark", "system"].includes(src.theme)) p.theme = src.theme;
   if (src.accent === "" || isHex(src.accent)) p.accent = src.accent.toLowerCase();
   if (["", "paper", "sky", "leaf", "fuji", "sakura"].includes(src.bg) || isHex(src.bg)) p.bg = src.bg.toLowerCase();
+  if (typeof src.autoUpdate === "boolean") p.autoUpdate = src.autoUpdate;
   if (typeof src.welcomedAt === "string" && src.welcomedAt.length < 40) p.welcomedAt = src.welcomedAt;
   // お知らせは、送られてきた項目だけを書き換える（古いタブが、ほかのタブで変えた項目を戻さないように）
   if (src.notify && typeof src.notify === "object") { p.notify = { ...(p.notify || {}) }; for (const k of NOTE_KINDS) if (typeof src.notify[k] === "boolean") p.notify[k] = src.notify[k]; }
@@ -612,8 +614,39 @@ function sendDoc(res, ext, buf, isMd, rel) {
 const TYPES = { ".html": "text/html; charset=utf-8", ".htm": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml", ".gif": "image/gif" };
 const page = fs.readFileSync(path.join(here, "index.html"), "utf8");
 // 版の印。サーバーを新しい版に入れ替えたら、開いたままの画面が自動で読み直す（古い画面と新しいサーバーが食い違わないように）
-const BUILD = (() => { let h = 0; const src = page + fs.readFileSync(path.join(here, "server.mjs"), "utf8"); for (let i = 0; i < src.length; i++) h = (h * 31 + src.charCodeAt(i)) | 0; return (h >>> 0).toString(36); })();
-const pageConfig = () => JSON.stringify({ build: BUILD, macNotify: process.platform === "darwin", title: TITLE, root: ROOT, dataDir: path.relative(ROOT, DATA), docsDir: path.relative(ROOT, DOCS_DIR) || ".", docs: listDocs(), pins: listPins(), catOrder: CAT_ORDER, iv: IV }).replace(/</g, "\\u003c");
+// index.html・server.mjs・VERSION から作る（start.sh も同じ計算をする）
+function buildOf(dir) {
+  let src = fs.readFileSync(path.join(dir, "index.html"), "utf8") + fs.readFileSync(path.join(dir, "server.mjs"), "utf8");
+  try { src += fs.readFileSync(path.join(dir, "..", "VERSION"), "utf8"); } catch {}
+  let h = 0; for (let i = 0; i < src.length; i++) h = (h * 31 + src.charCodeAt(i)) | 0; return (h >>> 0).toString(36);
+}
+const BUILD = buildOf(here), SKILL_DIR = path.dirname(here);
+
+// ---- 新しい版への入れ替わり ----
+// このスキルのファイルが入れ直された（自動の更新・手で install.sh・git pull など）ら、同じポートで新しい版のサーバーを起こす。
+// 新しいサーバーは、古い版（このプロセス）を止めてから動き出す。入れ直しの途中で起こさないよう、2回続けて同じ違いを見てから動く。
+let diskSeen = "";
+function watchSelf() {
+  let b = ""; try { b = buildOf(here); } catch { return; }
+  if (b === BUILD) { diskSeen = ""; return; }
+  if (diskSeen !== b) { diskSeen = b; return; }
+  console.log("このスキルが新しい版に入れ直されたので、サーバーを入れ替えます。");
+  const args = []; const a = process.argv.slice(2);
+  for (let i = 0; i < a.length; i++) { if (a[i] === "--port") { i++; continue; } args.push(a[i]); }
+  const out = fs.openSync(path.join(DATA, "server.log"), "a");
+  spawn(process.execPath, [path.join(here, "server.mjs"), ...args, "--port", String(PORT)], { detached: true, stdio: ["ignore", out, out], env: process.env }).unref();
+  fs.closeSync(out);
+  clearInterval(selfTimer);
+}
+const selfTimer = setInterval(watchSelf, 15000);
+
+// ---- 自動の更新 ----
+const updater = createUpdater({
+  skillDir: SKILL_DIR, regDir: REG_DIR, autoOn: () => readPrefs().autoUpdate !== false,
+  log: text => { log(text); macNotify("update", TITLE, text, "update|" + text); },
+});
+setTimeout(() => updater.check(), 60e3); setInterval(() => updater.check(), 6 * 3600e3);
+const pageConfig = () => JSON.stringify({ build: BUILD, version: readVersion(SKILL_DIR), macNotify: process.platform === "darwin", title: TITLE, root: ROOT, dataDir: path.relative(ROOT, DATA), docsDir: path.relative(ROOT, DOCS_DIR) || ".", docs: listDocs(), pins: listPins(), catOrder: CAT_ORDER, iv: IV }).replace(/</g, "\\u003c");
 const server = http.createServer(async (req, res) => {
   // DNS rebinding 対策: Host が自分（127.0.0.1 か localhost の、このポート）でなければ何も返さない
   const host = req.headers.host || "";
@@ -632,6 +665,13 @@ const server = http.createServer(async (req, res) => {
     let body; try { body = JSON.parse(await readBody(req, 1024)); } catch { return json(400, { error: "bad body" }); }
     if (u.pathname === "/focus") { const c = String(body?.c || "").slice(0, 40); if (c) focused.set(c, !!body.on); return json(200, { ok: true }); }
     return json(200, { ok: macNotify("test", `${TITLE}：お知らせの試し`, "このように Mac の通知センターに出ます。") });
+  }
+  if (u.pathname === "/update") {
+    const json = (code, obj) => { res.writeHead(code, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(obj)); };
+    const view = () => ({ ...updater.status, auto: readPrefs().autoUpdate !== false });
+    if (req.method === "GET") return json(200, view());
+    if (req.method !== "POST" || !sameSite(req)) return json(403, { error: "forbidden" });
+    await updater.check(true); return json(200, view());
   }
   if (u.pathname === "/prefs" && req.method === "POST") {
     const json = (code, obj) => { res.writeHead(code, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(obj)); };
