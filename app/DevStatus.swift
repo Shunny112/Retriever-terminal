@@ -17,17 +17,24 @@ import WebKit
 enum Palette {
   static func c(_ r: Int, _ g: Int, _ b: Int, _ a: CGFloat = 1) -> NSColor { NSColor(srgbRed: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: a) }
   // 窓の地は、後ろの壁紙をぼかして透かす（NSVisualEffectView）。その上に半透明の色を重ねる。
-  static let strip = c(0, 0, 0, 0.20)         // タブの帯
-  static let tabOn = c(255, 255, 255, 0.13)   // 選んでいるタブ
-  static let tabHover = c(255, 255, 255, 0.05)
-  static let tabLine = c(255, 255, 255, 0.16)
-  static let pane = c(10, 12, 22, 0.42)       // 面
+  static let strip = c(255, 255, 255, 0.075)  // タブの帯（窓の地より少し明るい）
+  static let tabOn = c(255, 255, 255, 0.12)   // 選んでいるタブ
+  static let tabHover = c(255, 255, 255, 0.045)
+  static let tabLine = c(255, 255, 255, 0.13)  // 選んでいるタブのふち
+  static let tabTop = c(255, 255, 255, 0.30)   // 選んでいるタブの上のふち（光が当たって見える所）
+  static let tabText = c(208, 212, 222)
+  static let pane = c(10, 12, 22, 0.42)       // 面（透かすとき）
+  static let paneSolid = c(25, 29, 39)        // 面（通常）
+  static let window = c(38, 44, 56)           // 窓の地（通常）
+  // 窓を透かすか。表示メニューで切り替える。初めは透かさない。
+  static var translucent: Bool { UserDefaults.standard.bool(forKey: "translucent") }
+  static var paneColor: NSColor { translucent ? pane : paneSolid }
   static let paneLine = c(255, 255, 255, 0.07) // 面のふち
   static let veil = c(255, 255, 255, 0.035)   // 選んでいない面にかける薄い膜
   static let text = c(232, 231, 236)
   static let sub = c(172, 170, 178)
   static let faint = c(126, 124, 132)
-  static let sep = c(255, 255, 255, 0.13)
+  static let sep = c(255, 255, 255, 0.16)
   static let gap: CGFloat = 6
 }
 
@@ -189,7 +196,10 @@ final class FloatPanel: NSPanel, NSWindowDelegate {
     isReleasedWhenClosed = false
     appearance = NSAppearance(named: .darkAqua)
     minSize = NSSize(width: 420, height: 300)
-    let root = NSVisualEffectView(); root.material = .hudWindow; root.blendingMode = .behindWindow; root.state = .active
+    let root = NSView(); root.wantsLayer = true
+    blur.material = .hudWindow; blur.blendingMode = .behindWindow; blur.state = .active
+    blur.frame = root.bounds; blur.autoresizingMask = [.width, .height]
+    root.addSubview(blur)
     contentView = root
     pane.frame = root.bounds.insetBy(dx: Palette.gap, dy: Palette.gap).offsetBy(dx: 0, dy: -12)
     pane.frame.size.height = root.bounds.height - 28 - Palette.gap
@@ -198,6 +208,15 @@ final class FloatPanel: NSPanel, NSWindowDelegate {
     root.addSubview(pane)
     title = "Retriever — " + pane.title
     delegate = self
+    applyLook()
+  }
+  let blur = NSVisualEffectView()
+  func applyLook() {
+    let on = Palette.translucent
+    blur.isHidden = !on; isOpaque = !on
+    backgroundColor = on ? .clear : Palette.window
+    contentView?.layer?.backgroundColor = on ? nil : Palette.window.cgColor
+    pane.paint()
   }
   func windowWillClose(_ notification: Notification) { owner?.floatClosed(self) }
 }
@@ -228,7 +247,7 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate {
     super.init(frame: .zero)
     web.pane = self
     wantsLayer = true
-    layer?.backgroundColor = Palette.pane.cgColor
+    layer?.backgroundColor = Palette.paneColor.cgColor
     layer?.borderColor = Palette.paneLine.cgColor; layer?.borderWidth = 1
     layer?.cornerRadius = 10; layer?.cornerCurve = .continuous; layer?.masksToBounds = true
     web.navigationDelegate = self; web.uiDelegate = self
@@ -267,6 +286,7 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate {
 
   // 選んでいる面ははっきり、ほかは薄い膜をかけて沈ませる（線や帯の印は使わない）
   func paint() {
+    layer?.backgroundColor = Palette.paneColor.cgColor
     veil.isHidden = active || (owner?.tabOf(self)?.panes.count ?? 1) < 2
     titleLabel.textColor = active ? Palette.sub : Palette.faint
     icon.alphaValue = active ? 1 : 0.6
@@ -429,7 +449,8 @@ final class Tab {
 final class TabItem: NSView {
   let icon = NSImageView()
   let label = NSTextField(labelWithString: "")
-  let more = IconButton("ellipsis", "このタブの操作", size: 11, box: 20, target: nil, action: #selector(TabItem.showMenu))
+  let more = IconButton("ellipsis", "このタブの操作", size: 12, box: 22, target: nil, action: #selector(TabItem.showMenu))
+  let top = CALayer()   // 選んでいるタブの上のふち
   var on = false { didSet { paint() } }
   var hover = false { didSet { paint() } }
   var select: (() -> Void)?
@@ -438,32 +459,42 @@ final class TabItem: NSView {
 
   override init(frame: NSRect) {
     super.init(frame: frame)
-    wantsLayer = true; layer?.cornerRadius = 8; layer?.cornerCurve = .continuous
-    icon.image = appIcon(16)
-    label.font = .systemFont(ofSize: 12.5, weight: .regular)
+    wantsLayer = true; layer?.cornerRadius = 11; layer?.cornerCurve = .continuous; layer?.masksToBounds = true
+    layer?.addSublayer(top)
+    icon.image = appIcon(18)
+    icon.wantsLayer = true; icon.layer?.cornerRadius = 4.5; icon.layer?.masksToBounds = true
+    label.font = .systemFont(ofSize: 13, weight: .regular)
     label.lineBreakMode = .byTruncatingTail
     label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-    more.target = self
+    more.target = self; more.normal = Palette.sub; more.contentTintColor = Palette.sub
     for v in [icon, label] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
     addSubview(more)
     NSLayoutConstraint.activate([
-      icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10), icon.centerYAnchor.constraint(equalTo: centerYAnchor),
-      icon.widthAnchor.constraint(equalToConstant: 16), icon.heightAnchor.constraint(equalToConstant: 16),
-      label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8), label.centerYAnchor.constraint(equalTo: centerYAnchor),
+      icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 13), icon.centerYAnchor.constraint(equalTo: centerYAnchor),
+      icon.widthAnchor.constraint(equalToConstant: 18), icon.heightAnchor.constraint(equalToConstant: 18),
+      label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 10), label.centerYAnchor.constraint(equalTo: centerYAnchor),
       label.trailingAnchor.constraint(lessThanOrEqualTo: more.leadingAnchor, constant: -4),
-      more.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6), more.centerYAnchor.constraint(equalTo: centerYAnchor),
+      more.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -7), more.centerYAnchor.constraint(equalTo: centerYAnchor),
     ])
     paint()
   }
   required init?(coder: NSCoder) { fatalError() }
 
+  override func layout() {
+    super.layout()
+    CATransaction.begin(); CATransaction.setDisableActions(true)
+    top.frame = NSRect(x: 8, y: bounds.height - 1, width: bounds.width - 16, height: 1)
+    CATransaction.commit()
+  }
+
   func paint() {
     layer?.backgroundColor = on ? Palette.tabOn.cgColor : hover ? Palette.tabHover.cgColor : nil
     layer?.borderWidth = on ? 1 : 0
     layer?.borderColor = Palette.tabLine.cgColor
-    layer?.shadowOpacity = 0
-    label.textColor = on ? Palette.text : Palette.sub
-    more.isHidden = !(on || hover)
+    top.backgroundColor = Palette.tabTop.cgColor
+    top.isHidden = !on
+    label.textColor = on ? .white : Palette.tabText
+    more.isHidden = !on
   }
 
   override func updateTrackingAreas() {
@@ -481,6 +512,7 @@ final class TabItem: NSView {
 }
 
 // ---- 上の帯 ----
+// 帯はタブの数だけの長さ（1つ 240 ほど）。窓が狭いときは、帯を縮めてタブを等分に細くする。
 final class TabBar: NSView {
   let strip = NSView()
   var items: [TabItem] = []
@@ -489,27 +521,29 @@ final class TabBar: NSView {
   var right: [IconButton] = []
   static let height: CGFloat = 46
   static let lights: CGFloat = 84   // 左上の3つの丸の分
+  static let tabWidth: CGFloat = 240
+  static let stripHeight: CGFloat = 34
 
   override var mouseDownCanMoveWindow: Bool { true }
 
   func setup(owner: MainController) {
     strip.wantsLayer = true; strip.layer?.backgroundColor = Palette.strip.cgColor
-    strip.layer?.cornerRadius = 10; strip.layer?.cornerCurve = .continuous
+    strip.layer?.cornerRadius = 11; strip.layer?.cornerCurve = .continuous
     addSubview(strip)
-    left = IconButton("square.on.square.dashed", "プロジェクトを選ぶ（⌘P）", size: 13, box: 26, target: owner, action: #selector(MainController.showLauncher))
+    left = IconButton("square.on.square", "プロジェクトを選ぶ（⌘P）", size: 13, box: 28, target: owner, action: #selector(MainController.showLauncher))
     right = [
-      IconButton("command", "なんでも探す（⌘K）", size: 12, box: 26, target: owner, action: #selector(MainController.openPalette)),
-      IconButton("plus", "新しいタブ（⌘T）", size: 13, box: 26, target: owner, action: #selector(MainController.newTabAction)),
+      IconButton("command", "なんでも探す（⌘K）", size: 13, box: 28, target: owner, action: #selector(MainController.openPalette)),
+      IconButton("plus", "新しいタブ（⌘T）", size: 14, box: 28, target: owner, action: #selector(MainController.newTabAction)),
     ]
-    for b in [left!] + right { b.translatesAutoresizingMaskIntoConstraints = true; b.frame.size = NSSize(width: 26, height: 24); addSubview(b) }
+    for b in [left!] + right { b.normal = Palette.sub; b.contentTintColor = Palette.sub; b.translatesAutoresizingMaskIntoConstraints = true; b.frame.size = NSSize(width: 28, height: 26); addSubview(b) }
   }
 
   func set(titles: [String], active: Int, owner: MainController) {
     while items.count < titles.count {
+      let s = NSView(); s.wantsLayer = true; s.layer?.backgroundColor = Palette.sep.cgColor
+      strip.addSubview(s); seps.append(s)
       let t = TabItem(frame: .zero)
       strip.addSubview(t); items.append(t)
-      let s = NSView(); s.wantsLayer = true; s.layer?.backgroundColor = Palette.sep.cgColor
-      strip.addSubview(s, positioned: .below, relativeTo: nil); seps.append(s)
     }
     while items.count > titles.count { items.removeLast().removeFromSuperview(); seps.removeLast().removeFromSuperview() }
     for (i, t) in items.enumerated() {
@@ -523,20 +557,21 @@ final class TabBar: NSView {
 
   override func layout() {
     super.layout()
-    let h = bounds.height
-    left.frame.origin = NSPoint(x: TabBar.lights, y: (h - 24) / 2 + 1)
-    var x = bounds.width - 10
-    for b in right.reversed() { x -= 26; b.frame.origin = NSPoint(x: x, y: (h - 24) / 2 + 1); x -= 4 }
+    let h = bounds.height, by = (h - 26) / 2
+    left.frame.origin = NSPoint(x: TabBar.lights, y: by)
+    var x = bounds.width - 12
+    for b in right.reversed() { x -= 28; b.frame.origin = NSPoint(x: x, y: by); x -= 6 }
     let sx = left.frame.maxX + 8
-    strip.frame = NSRect(x: sx, y: (h - 34) / 2 + 1, width: max(60, x - 6 - sx), height: 34)
-    let n = CGFloat(max(items.count, 1)), pad: CGFloat = 3
-    let w = min(250, (strip.bounds.width - pad * 2) / n)
+    let room = max(80, x - 10 - sx)
+    let n = CGFloat(max(items.count, 1))
+    let w = min(TabBar.tabWidth, room / n)
+    strip.frame = NSRect(x: sx, y: (h - TabBar.stripHeight) / 2, width: w * n, height: TabBar.stripHeight)
     for (i, t) in items.enumerated() {
-      t.frame = NSRect(x: pad + CGFloat(i) * w, y: pad, width: w - (i == items.count - 1 ? 0 : 1), height: strip.bounds.height - pad * 2)
-      // 区切りの線：選んでいるタブの両わきには出さない
+      t.frame = NSRect(x: CGFloat(i) * w, y: 0, width: w, height: TabBar.stripHeight)
+      // 区切りの線：タブの右はしに。選んでいるタブの両わきと、いちばん右には出さない
       let s = seps[i]
-      s.frame = NSRect(x: t.frame.maxX, y: 10, width: 1, height: strip.bounds.height - 20)
-      s.isHidden = t.on || (i + 1 < items.count && items[i + 1].on)
+      s.frame = NSRect(x: t.frame.maxX - 0.5, y: (TabBar.stripHeight - 16) / 2, width: 1, height: 16)
+      s.isHidden = t.on || i == items.count - 1 || items[i + 1].on
     }
   }
 
@@ -549,6 +584,23 @@ final class TabBar: NSView {
 final class MainController: NSWindowController, NSWindowDelegate {
   let bar = TabBar()
   let area = NSView()
+  let blur = NSVisualEffectView()
+
+  // 透かすかどうかを窓・面・浮かせた面に当てる
+  func applyLook() {
+    let on = Palette.translucent
+    blur.isHidden = !on
+    window?.isOpaque = !on
+    window?.backgroundColor = on ? .clear : Palette.window
+    window?.contentView?.layer?.backgroundColor = on ? nil : Palette.window.cgColor
+    for f in floats { f.applyLook() }
+    for t in tabs { for p in t.panes { p.paint() } }
+  }
+  @objc func toggleTranslucent(_ sender: NSMenuItem) {
+    UserDefaults.standard.set(!Palette.translucent, forKey: "translucent")
+    sender.state = Palette.translucent ? .on : .off
+    applyLook()
+  }
   var tabs: [Tab] = []
   var current = 0
   var currentTab: Tab? { tabs.indices.contains(current) ? tabs[current] : nil }
@@ -566,10 +618,11 @@ final class MainController: NSWindowController, NSWindowDelegate {
     w.titlebarSeparatorStyle = .none
     self.init(window: w)
     w.delegate = self
-    // 後ろの壁紙をぼかして透かす地
-    let root = NSVisualEffectView()
-    root.material = .hudWindow; root.blendingMode = .behindWindow; root.state = .active
-    root.appearance = NSAppearance(named: .darkAqua)
+    // 地：通常は灰色。透かすときは、後ろの壁紙をぼかした板（blur）を見せる。
+    let root = NSView(); root.wantsLayer = true
+    blur.material = .hudWindow; blur.blendingMode = .behindWindow; blur.state = .active
+    blur.frame = root.bounds; blur.autoresizingMask = [.width, .height]
+    root.addSubview(blur)
     w.contentView = root
     bar.translatesAutoresizingMaskIntoConstraints = false
     area.translatesAutoresizingMaskIntoConstraints = false
@@ -587,6 +640,7 @@ final class MainController: NSWindowController, NSWindowDelegate {
     w.setFrameAutosaveName("retriever-main")
     if !w.setFrameUsingName("retriever-main") { w.center() }
     placeLights()
+    applyLook()
   }
 
   // 左上の3つの丸を、上の帯の高さのまん中に置く。窓の大きさが変わるたびに置き直す。
@@ -915,6 +969,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     item(view, "次のタブ", #selector(MainController.nextTab), "]", [.command, .shift], target: m)
     item(view, "前のタブ", #selector(MainController.prevTab), "[", [.command, .shift], target: m)
     view.addItem(.separator())
+    let tr = NSMenuItem(title: "窓を透かす", action: #selector(MainController.toggleTranslucent(_:)), keyEquivalent: "")
+    tr.target = m; tr.state = Palette.translucent ? .on : .off; view.addItem(tr)
     item(view, "フルスクリーンにする", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])
     let win = NSMenu(title: "ウインドウ")
     item(win, "しまう", #selector(NSWindow.performMiniaturize(_:)), "m")
