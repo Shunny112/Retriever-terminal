@@ -66,6 +66,8 @@ a { color:var(--accent); }
 body.side-off .side { display:none; }
 body.side-off .main { margin-left:0; padding-top:52px; }
 body.side-off .pane { max-width:1480px; }
+body.side-off .docs aside { top:52px; max-height:calc(100vh - 64px); }
+body.side-off .dochead { top:44px; }
 
 /* ---- プロジェクトの切り替え ---- */
 .pop { position:fixed; z-index:30; width:min(440px, calc(100vw - 24px)); max-height:calc(100vh - 40px); overflow:auto; background:#fff; border:1px solid var(--ink); border-top:3px solid var(--ink); padding:0 0 8px; }
@@ -286,7 +288,7 @@ svg.chart text.lab { font-size:12px; fill:var(--ink); font-weight:700; }
     <div id="conn">接続中</div>
     <div class="checks">最後に確かめた時刻<br>手元 <span id="t-local">—</span>・本番 <span id="t-sites">—</span>・GitHub <span id="t-repos">—</span></div>
     <button type="button" class="btn" id="refresh">今すぐ確かめる</button>
-    <p class="keys">キー操作：<kbd>1</kbd>〜<kbd>6</kbd> 画面の切り替え、<kbd>/</kbd> 資料を探す、<kbd>J</kbd>・<kbd>K</kbd> 次・前の資料、<kbd>\</kbd> 目次をしまう・出す</p>
+    <p class="keys">キー操作：<kbd>1</kbd>〜<kbd>6</kbd> 画面の切り替え、<kbd>/</kbd> 資料を探す、<kbd>J</kbd>・<kbd>K</kbd> 次・前の資料、<kbd>¥</kbd>（<kbd>\</kbd>）目次をしまう・出す</p>
   </div>
 </aside>
 
@@ -294,6 +296,7 @@ svg.chart text.lab { font-size:12px; fill:var(--ink); font-weight:700; }
 
 <div class="pop" id="projpop" role="dialog" aria-label="プロジェクトを切り替える" hidden>
   <div class="pop-h">プロジェクト</div>
+  <p id="proj-msg" class="memo-warn" hidden></p>
   <ul class="plist" id="projlist"></ul>
   <div id="cand-wrap" hidden><div class="pop-h">最近 AI で作業したフォルダ<small>押すと一覧に追加して開きます</small></div><ul class="plist" id="candlist"></ul></div>
   <div class="pop-foot">
@@ -306,7 +309,6 @@ svg.chart text.lab { font-size:12px; fill:var(--ink); font-weight:700; }
     <button type="submit" class="btn primary">追加して開く</button>
     <div id="fsb" class="fsb" hidden><div class="fsb-head"><button type="button" class="btn" id="fsb-up">↑ 上へ</button><button type="button" class="btn" id="fsb-home">ホーム</button><button type="button" class="btn primary" id="fsb-use">このフォルダを追加</button><span class="mono" id="fsb-path"></span></div><ul id="fsb-list"></ul><p class="vnote">フォルダ名を押すと中に入ります。● は git のリポジトリです（git を使っていないフォルダも追加できます）。</p></div>
   </form>
-  <p id="proj-msg" class="memo-warn" hidden></p>
 </div>
 
 <main class="main">
@@ -448,15 +450,18 @@ $("#ptitle").textContent = CONFIG.title;
 // 一覧は ~/.dev-status/projects.json。止まっているプロジェクトを選ぶと、ここから起動してから開く。
 const pop = $("#projpop"), projBtn = $("#projbtn");
 let projData = { list: [], candidates: [] };
-function openPop() {
+async function openPop() {
   const r = projBtn.getBoundingClientRect();
   pop.style.left = Math.max(12, r.left) + "px"; pop.style.top = (r.bottom + 6) + "px";
-  pop.hidden = false; projBtn.setAttribute("aria-expanded", "true"); loadProjects();
-  (pop.querySelector('[aria-current="true"]') || pop.querySelector("button"))?.focus();
+  pop.style.maxHeight = Math.max(240, innerHeight - r.bottom - 18) + "px";
+  pop.hidden = false; projBtn.setAttribute("aria-expanded", "true");
+  await loadProjects(true);
+  if (!pop.hidden) (pop.querySelector('[aria-current="true"]') || pop.querySelector("button"))?.focus();
 }
 function closePop() { pop.hidden = true; projBtn.setAttribute("aria-expanded", "false"); }
 projBtn.onclick = () => pop.hidden ? openPop() : closePop();
 document.addEventListener("pointerdown", e => { if (!pop.hidden && !pop.contains(e.target) && !projBtn.contains(e.target)) closePop(); });
+window.addEventListener("blur", () => setTimeout(() => { if (!pop.hidden && document.activeElement === $("#frame")) closePop(); }, 0));
 const shortPath = p => p.replace(/^\/Users\/[^/]+/, "~");
 function projItem(p, cand) {
   const li = document.createElement("li"), b = document.createElement("button"); b.type = "button"; b.title = p.root;
@@ -466,7 +471,9 @@ function projItem(p, cand) {
   b.onclick = () => { if (cand) return openProject(p.root, true); if (p.current) return closePop(); if (p.url) location.href = p.url; else openProject(p.root); };
   li.appendChild(b); return li;
 }
-async function loadProjects() {
+async function loadProjects(force) {
+  // 窓の中を操作している最中は作り直さない（押そうとした項目やフォーカスが消えるので）
+  if (!force && !pop.hidden && pop.contains(document.activeElement)) return;
   try {
     projData = await (await fetch("/projects")).json();
     $("#projlist").replaceChildren(...projData.list.map(p => projItem(p)));
@@ -474,7 +481,7 @@ async function loadProjects() {
     $("#candlist").replaceChildren(...projData.candidates.map(c => projItem(c, true)));
   } catch {}
 }
-const projMsg = (text, bad) => { const m = $("#proj-msg"); m.hidden = !text; m.className = bad ? "memo-warn" : "memo-warn sub"; m.textContent = text || ""; };
+const projMsg = (text, bad) => { const m = $("#proj-msg"); m.hidden = !text; m.className = bad ? "memo-warn" : "memo-warn sub"; m.textContent = text || ""; if (text) pop.scrollTop = 0; };
 async function openProject(root, add) {
   projMsg(`${add ? "追加して" : ""}起動しています…`);
   try {
@@ -981,7 +988,7 @@ document.addEventListener("keydown", e => {
   const tabs = [...document.querySelectorAll(".tabs button")];
   if (/^[1-9]$/.test(e.key)) { const b = tabs[+e.key - 1]; if (b && !b.hidden) { e.preventDefault(); showTab(b.dataset.tab); } }
   else if (e.key === "/" && !document.querySelector('[data-pane="docs"]').hidden) { e.preventDefault(); showTab("docs"); $("#docq").focus(); $("#docq").select(); }
-  else if (e.key === "\\") { e.preventDefault(); setSide(!document.body.classList.contains("side-off")); }
+  else if (e.key === "\\" || e.key === "¥") { e.preventDefault(); setSide(!document.body.classList.contains("side-off")); }
   else if (curTab === "docs" && /^[jJ]$/.test(e.key)) docStep(1);
   else if (curTab === "docs" && /^[kK]$/.test(e.key)) docStep(-1);
 });
