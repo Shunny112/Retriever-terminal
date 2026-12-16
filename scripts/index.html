@@ -5,7 +5,7 @@
 <style>
 /* 日本の技術仕様書のような見た目：白地、罫線と細線で区切る。角丸・影・色付きのタグ・丸い印は使わない。色は紺と暗い赤だけ。 */
 :root {
-  --ink:#1b1b1b; --sub:#5a5a5a; --faint:#8a8a86; --rule:#1b1b1b; --hair:#d4d4d0; --head:#f1f1ee; --hover:#f6f6f3;
+  --ink:#1b1b1b; --sub:#5a5a5a; --faint:#8a8a86; --rule:#1b1b1b; --hair:#d4d4d0; --head:#f1f1ee; --hover:#f6f6f3; --sel:#e6e6e1;
   --accent:#1e3a64; --bad:#8a1c1c;
   --sans:"Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif; --mono:Menlo,"JetBrains Mono",monospace;
   --side:236px;
@@ -40,9 +40,9 @@ a { color:var(--accent); }
 .projbtn .caret { font-size:11px; color:var(--sub); }
 .ppath { font-size:11px; color:var(--sub); margin:6px 0 0; line-height:1.45; }
 .nav { display:flex; flex-direction:column; padding:6px 0; }
-.nav button { display:flex; align-items:baseline; gap:8px; padding:6px 14px 6px 11px; border:0; border-left:3px solid transparent; background:none; color:var(--sub); cursor:pointer; text-align:left; font-size:14px; }
+.nav button { display:flex; align-items:baseline; gap:8px; padding:6px 14px; border:0; background:none; color:var(--sub); cursor:pointer; text-align:left; font-size:14px; }
 .nav button:hover { color:var(--ink); background:var(--hover); }
-.nav button[aria-selected="true"] { color:var(--ink); font-weight:700; border-left-color:var(--ink); }
+.nav button[aria-selected="true"] { color:var(--ink); font-weight:700; background:var(--sel); }
 .nav .lab { flex:1; }
 .nav .n { font-size:12px; font-weight:400; color:var(--sub); font-variant-numeric:tabular-nums; }
 .nav .n.bad { color:var(--bad); font-weight:700; }
@@ -51,9 +51,9 @@ a { color:var(--accent); }
 .side-h { font-size:12px; font-weight:700; margin:8px 14px 2px; display:flex; justify-content:space-between; }
 .side-h span:last-child { font-weight:400; color:var(--sub); }
 .sidepins { list-style:none; margin:0; padding:0; }
-.sidepins button { display:flex; gap:8px; width:100%; text-align:left; padding:4px 14px 4px 11px; border:0; border-left:3px solid transparent; background:none; cursor:pointer; font-size:12.5px; line-height:1.5; }
+.sidepins button { display:flex; gap:8px; width:100%; text-align:left; padding:4px 14px; border:0; background:none; cursor:pointer; font-size:12.5px; line-height:1.5; }
 .sidepins button:hover { background:var(--hover); }
-.sidepins button[aria-current="true"] { font-weight:700; border-left-color:var(--ink); }
+.sidepins button[aria-current="true"] { font-weight:700; background:var(--sel); }
 .sidepins .no { color:var(--sub); font-variant-numeric:tabular-nums; min-width:1.1em; font-weight:400; }
 .sidepins .miss { color:var(--bad); }
 .side-foot { margin-top:auto; padding:10px 14px 14px; border-top:1px solid var(--rule); font-size:12px; color:var(--sub); }
@@ -75,9 +75,9 @@ body.side-off .dochead { top:44px; }
 .pop-h small { font-weight:400; color:var(--sub); margin-left:8px; }
 .plist { list-style:none; margin:0 0 8px; padding:0; }
 .plist li { border-bottom:1px solid var(--hair); }
-.plist button { display:flex; align-items:baseline; gap:10px; width:100%; text-align:left; padding:6px 12px 6px 9px; border:0; border-left:3px solid transparent; background:none; cursor:pointer; }
+.plist button { display:flex; align-items:baseline; gap:10px; width:100%; text-align:left; padding:6px 12px; border:0; background:none; cursor:pointer; }
 .plist button:hover { background:var(--hover); }
-.plist button[aria-current="true"] { border-left-color:var(--ink); }
+.plist button[aria-current="true"] { background:var(--sel); }
 .plist .pt { flex:1; min-width:0; }
 .plist .pt b { display:block; font-size:14px; line-height:1.45; }
 .plist .pt small { display:block; font-size:11px; color:var(--sub); font-family:var(--mono); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -217,9 +217,9 @@ svg.chart text.lab { font-size:12px; fill:var(--ink); font-weight:700; }
 .doccat > summary span:first-child::before { content:"▸ "; color:var(--sub); }
 .doccat[open] > summary span:first-child::before { content:"▾ "; }
 .doccat > summary span:last-child { font-weight:400; color:var(--sub); }
-.doccat button { display:block; width:100%; text-align:left; font-size:13.5px; line-height:1.5; padding:5px 8px 5px 9px; border:0; border-left:3px solid transparent; border-bottom:1px solid var(--hair); background:none; cursor:pointer; }
+.doccat button { display:block; width:100%; text-align:left; font-size:13.5px; line-height:1.5; padding:5px 8px; border:0; border-bottom:1px solid var(--hair); background:none; cursor:pointer; }
 .doccat button:hover { background:var(--hover); }
-.doccat button[aria-current="true"] { font-weight:700; border-left-color:var(--ink); background:var(--head); }
+.doccat button[aria-current="true"] { font-weight:700; background:var(--sel); }
 .doccat button small { display:block; font-size:11.5px; color:var(--sub); font-weight:400; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .doccat button.old { color:var(--sub); }
 #pinlist .doccat { border:1.5px solid var(--ink); padding:0 6px 4px; }
@@ -253,8 +253,7 @@ svg.chart text.lab { font-size:12px; fill:var(--ink); font-weight:700; }
 @media (max-width: 960px) {
   .side { position:static; width:auto; border-right:0; border-bottom:1px solid var(--rule); }
   .nav { flex-direction:row; overflow-x:auto; padding:0; }
-  .nav button { white-space:nowrap; flex:none; border-left:0; border-bottom:3px solid transparent; padding:8px 12px; }
-  .nav button[aria-selected="true"] { border-bottom-color:var(--ink); }
+  .nav button { white-space:nowrap; flex:none; padding:8px 12px; }
   .side-sec, .keys, .checks { display:none; }
   .side-foot { margin-top:0; display:flex; gap:12px; align-items:center; justify-content:space-between; padding:6px 14px; }
   .main { margin-left:0; padding:20px 16px 60px; }
