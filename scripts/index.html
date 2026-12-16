@@ -954,7 +954,14 @@ function connect() {
     if (memoLoaded && memoEl.value !== memoSaved) { await memoSave(); if (memoEl.value !== memoSaved) return; }
     location.reload();
   });
-  es.addEventListener("doc", e => { const d = JSON.parse(e.data); const had = DOCS.length; DOCS = d.docs || DOCS; PINS = d.pins || PINS; pickDefault(); fillDocs(); if (!allDocs().length) return; if (!had || d.file === docCur || !/\.(md|markdown|html?)$/i.test(d.file)) loadDoc(`${fmt(d.at)} に ${d.file} が直されたので読み直しました。`); });
+  es.addEventListener("doc", e => {
+    const d = JSON.parse(e.data), had = DOCS.length, prev = docCur;
+    DOCS = d.docs || DOCS; PINS = d.pins || PINS; pickDefault(); fillDocs();
+    if (!allDocs().length) return;
+    // 表示中の資料が消えたときは、選び直した資料を開く
+    if (docCur !== prev) return loadDoc(`${prev} が見つからなくなったので、別の資料を開きました。`);
+    if (!had || d.file === docCur || !/\.(md|markdown|html?)$/i.test(d.file)) loadDoc(`${fmt(d.at)} に ${d.file} が直されたので読み直しました。`);
+  });
   es.onerror = () => { $("#conn").textContent = "サーバーと切れています（再接続を試みています）"; $("#conn").className = "off"; };
 }
 connect();
