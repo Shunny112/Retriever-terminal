@@ -297,7 +297,9 @@ function activityView() {
 
 // ---- 配信（SSE）----
 const clients = new Set();
-const send = (type, data) => { const msg = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`; for (const c of clients) c.write(msg); };
+// 前に送ったのと同じ状態は送らない（画面が同じものを何度も描き直さないように）。つないだばかりの画面には /events で別に送る。
+let lastStateMsg = "";
+const send = (type, data) => { const msg = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`; if (type === "state") { if (msg === lastStateMsg) return; lastStateMsg = msg; } for (const c of clients) c.write(msg); };
 // 細かい変化（保存や AI の操作）は1秒にまとめて送る
 let pushTimer = null; const pushSoon = () => { if (!pushTimer) pushTimer = setTimeout(() => { pushTimer = null; send("state", publicState()); }, 1000); };
 const publicState = () => ({ sites: state.sites, repos: state.repos, local: state.local, events: state.events.slice(0, 30), checked: state.checked, activity: activityView(),
