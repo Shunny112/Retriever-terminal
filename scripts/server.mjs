@@ -52,7 +52,31 @@ let saved = {}; try { saved = JSON.parse(fs.readFileSync(SAVE, "utf8")); } catch
 const state = { sites: {}, repos: {}, local: {}, events: saved.events || [], firstSeen: saved.firstSeen || {}, knownPRs: saved.knownPRs || {}, checked: {} };
 const persist = () => fs.writeFile(SAVE, JSON.stringify({ events: state.events.slice(0, 200), firstSeen: state.firstSeen, knownPRs: state.knownPRs }, null, 1), () => {});
 const now = () => new Date().toISOString();
-function log(text) { state.events.unshift({ at: now(), text }); state.events = state.events.slice(0, 200); persist(); }
+function log(text) { state.events.unshift({ at: now(), text }); state.events = state.events.slice(0, 200); persist(); macNotify(eventKind(text), TITLE, text); }
+
+// ---- お知らせ（Mac の通知）----
+// ブラウザの通知は、タブを開いていて、そのページで許可したときにしか出ない。
+// Mac ではサーバーが自分で通知センターに出す（タブを閉じていても届く）。どれを出すかは prefs.json の notify で決める。
+const BOOT = Date.now(), noteSeen = new Map(), focused = new Map();
+const eventKind = t => /応答|Access|の版が変わりました/.test(t) ? "sites" : /PR #|が進みました/.test(t) ? "github" : /コミット|作業ブランチ/.test(t) ? "local" : "";
+function macNotify(kind, title, body, key) {
+  if (process.platform !== "darwin" || !kind) return false;
+  const test = kind === "test";
+  if (!test) {
+    if (Date.now() - BOOT < 20000) return false; // 起動した直後の、最初の確かめ直しでは出さない
+    const n = readPrefs().notify || {};
+    if (!n.on || !n[kind]) return false;
+    if ([...focused.values()].some(Boolean)) return false; // この画面を見ているときは出さない
+    const k = key || kind + body, t = Date.now();
+    if (noteSeen.get(k) > t - 60000) return false; // 同じ知らせを1分のうちに二度出さない
+    noteSeen.set(k, t); if (noteSeen.size > 500) noteSeen.clear();
+  }
+  console.log(`[${new Date().toLocaleTimeString("ja-JP")}] 通知: ${title} ／ ${body}`);
+  // 文字はスクリプトに埋め込まず、引数で渡す（中身に " などがあっても壊れないように）
+  execFile("osascript", ["-e", "on run argv", "-e", 'display notification (item 2 of argv) with title (item 1 of argv) sound name "Glass"', "-e", "end run", String(title).slice(0, 120), String(body || " ").slice(0, 300)],
+    { timeout: 10000 }, e => { if (e) console.error("通知を出せませんでした: " + e.message); });
+  return true;
+}
 
 // 応答時間の記録（グラフ用）。7日分を history.json に残す。
 const HIST = path.join(DATA, "history.json");
@@ -248,8 +272,21 @@ function pollAgents() {
     if (!agents.poll()) return;
     const fresh = agents.view().actions.filter(a => !act.lastAi || a.at > act.lastAi);
     if (fresh.length) { act.lastAi = fresh[0].at; for (const a of fresh) bump(1, new Date(a.at).getTime()); actDirty = true; }
+    noteAgents();
     pushSoon();
   } catch (e) { console.error("AI の記録を読めませんでした: " + e.message); }
+}
+// セッションが「作業中」から「指示待ち」に変わったら知らせる（サブエージェントは数が多いので知らせない）
+const aiPrev = new Map(); let aiFirst = true;
+function noteAgents() {
+  for (const s of agents.view().sessions) {
+    if (s.sub) continue;
+    const k = s.agent + "|" + s.id, prev = aiPrev.get(k);
+    if (!aiFirst && prev && prev.state !== "idle" && s.state === "idle")
+      macNotify("ai", `${TITLE}：${s.agent === "codex" ? "Codex" : "Claude Code"} の作業が終わりました`, prev.text ? "最後にしていたこと：" + prev.text : "返答して、次の指示を待っています", "ai|" + k + "|" + s.lastAt);
+    aiPrev.set(k, { state: s.state, text: s.state === "idle" ? prev?.text || "" : s.lastText });
+  }
+  aiFirst = false;
 }
 function activityView() {
   const end = Date.now(), n = 72, start = Math.floor(end / BIN) * BIN - (n - 1) * BIN;
@@ -317,7 +354,10 @@ function listDocs() {
 let PINS = [];
 const pinDirsWatched = new Set();
 let pinTimer = null;
-const pushPins = (file = "") => { clearTimeout(pinTimer); pinTimer = setTimeout(() => send("doc", { file, at: now(), docs: listDocs(), pins: listPins() }), 300); };
+const pushPins = (file = "") => { clearTimeout(pinTimer); pinTimer = setTimeout(() => {
+  const pins = listPins(); send("doc", { file, at: now(), docs: listDocs(), pins });
+  const p = pins.find(x => x.f === file); if (p) macNotify("docs", `${TITLE}：必須の資料が直されました`, p.title, "doc|" + file);
+}, 300); };
 function loadPins(list) {
   PINS = (Array.isArray(list) ? list : []).map((x, i) => {
     const file = path.resolve(ROOT, String(typeof x === "string" ? x : x?.file || ""));
@@ -368,7 +408,12 @@ let docTimer = null;
 try {
   fs.watch(DOCS_DIR, { recursive: true }, (ev, file) => {
     if (!file || !/\.(md|markdown|html?|css|js)$/i.test(file) || file.split(path.sep).some(x => x.startsWith(".") || x === "node_modules")) return;
-    clearTimeout(docTimer); docTimer = setTimeout(() => send("doc", { file: String(file).split(path.sep).join("/"), at: now(), docs: listDocs(), pins: listPins() }), 300);
+    clearTimeout(docTimer); docTimer = setTimeout(() => {
+      const f = String(file).split(path.sep).join("/"), docs = listDocs();
+      send("doc", { file: f, at: now(), docs, pins: listPins() });
+      const isPin = PINS.some(p => p.file === path.join(DOCS_DIR, f)); // 必須の資料は、そちらの見張りが知らせる
+      const d = !isPin && docs.find(x => x.f === f); if (d) macNotify("docs", `${TITLE}：資料が直されました`, d.title, "doc|" + f);
+    }, 300);
   });
 } catch {}
 
@@ -568,7 +613,7 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".htm": "text/html; charset
 const page = fs.readFileSync(path.join(here, "index.html"), "utf8");
 // 版の印。サーバーを新しい版に入れ替えたら、開いたままの画面が自動で読み直す（古い画面と新しいサーバーが食い違わないように）
 const BUILD = (() => { let h = 0; const src = page + fs.readFileSync(path.join(here, "server.mjs"), "utf8"); for (let i = 0; i < src.length; i++) h = (h * 31 + src.charCodeAt(i)) | 0; return (h >>> 0).toString(36); })();
-const pageConfig = () => JSON.stringify({ build: BUILD, title: TITLE, root: ROOT, dataDir: path.relative(ROOT, DATA), docsDir: path.relative(ROOT, DOCS_DIR) || ".", docs: listDocs(), pins: listPins(), catOrder: CAT_ORDER, iv: IV }).replace(/</g, "\\u003c");
+const pageConfig = () => JSON.stringify({ build: BUILD, macNotify: process.platform === "darwin", title: TITLE, root: ROOT, dataDir: path.relative(ROOT, DATA), docsDir: path.relative(ROOT, DOCS_DIR) || ".", docs: listDocs(), pins: listPins(), catOrder: CAT_ORDER, iv: IV }).replace(/</g, "\\u003c");
 const server = http.createServer(async (req, res) => {
   // DNS rebinding 対策: Host が自分（127.0.0.1 か localhost の、このポート）でなければ何も返さない
   const host = req.headers.host || "";
@@ -580,6 +625,13 @@ const server = http.createServer(async (req, res) => {
     if (!sameSite(req)) return json(403, { error: "forbidden" });
     let body; try { body = JSON.parse(await readBody(req, 8192)); } catch { return json(400, { error: "bad body" }); }
     try { const root = body.add ? addProject(body.root) : String(body.root || ""); return json(200, { url: await startProject(root) }); } catch (e) { return json(400, { error: e.message }); }
+  }
+  if ((u.pathname === "/focus" || u.pathname === "/notify-test") && req.method === "POST") {
+    const json = (code, obj) => { res.writeHead(code, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(obj)); };
+    if (!sameSite(req)) return json(403, { error: "forbidden" });
+    let body; try { body = JSON.parse(await readBody(req, 1024)); } catch { return json(400, { error: "bad body" }); }
+    if (u.pathname === "/focus") { const c = String(body?.c || "").slice(0, 40); if (c) focused.set(c, !!body.on); return json(200, { ok: true }); }
+    return json(200, { ok: macNotify("test", `${TITLE}：お知らせの試し`, "このように Mac の通知センターに出ます。") });
   }
   if (u.pathname === "/prefs" && req.method === "POST") {
     const json = (code, obj) => { res.writeHead(code, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(obj)); };
@@ -599,8 +651,9 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
     res.write(`event: build\ndata: ${JSON.stringify(BUILD)}\n\n`);
     res.write(`event: state\ndata: ${JSON.stringify(publicState())}\n\n`);
+    const cid = (u.searchParams.get("c") || "").slice(0, 40);
     clients.add(res); const ka = setInterval(() => res.write(": ka\n\n"), 25000);
-    req.on("close", () => { clients.delete(res); clearInterval(ka); });
+    req.on("close", () => { clients.delete(res); clearInterval(ka); if (cid) focused.delete(cid); });
     return;
   }
   // フォルダを選ぶ: macOS はいつものフォルダ選択の画面を出す。ほかは画面の中の一覧（/dirs）を使う。

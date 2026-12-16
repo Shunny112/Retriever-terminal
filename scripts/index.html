@@ -577,7 +577,7 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
   <button type="button" class="ab" id="cmdk-open2" aria-label="操作（⌘K）">操作<span class="key"><kbd>⌘</kbd><kbd>K</kbd></span></button>
 </div>
 <div class="pop notepop" id="notepop" role="dialog" aria-label="お知らせの設定" hidden>
-  <div class="pop-h">お知らせ<small>このページを見ていないときに、デスクトップに出します</small></div>
+  <div class="pop-h">お知らせ<small>このページを見ていないときに、通知で知らせます</small></div>
   <label><input type="checkbox" id="note-on"> <b>お知らせを受け取る</b></label>
   <div id="note-kinds">
     <label><input type="checkbox" data-k="ai"> AI（Claude Code・Codex）の作業が終わったとき</label>
@@ -667,6 +667,7 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
 <div class="tip" id="tip"></div>
 <script>
 const CONFIG = /*CONFIG*/{};
+const CID = Math.random().toString(36).slice(2, 12); // このタブの印（見ているかをサーバーに伝えるのに使う）
 let DOCS = CONFIG.docs || [], PINS = CONFIG.pins || [];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
@@ -1205,7 +1206,7 @@ pickDefault(); fillDocs(); if (allDocs().length) loadDoc();
 // 自動更新
 let es;
 function connect() {
-  es = new EventSource("/events");
+  es = new EventSource("/events?c=" + CID);
   es.addEventListener("state", e => { const first = !lastState; lastState = JSON.parse(e.data); if (first) { setSeries(lastState); if (SER.length) loadSeries(); } render(lastState); drawBars(lastState); $("#conn").textContent = "自動で更新中"; $("#conn").className = ""; });
   es.addEventListener("memo", e => onMemoEvent(JSON.parse(e.data)));
   // サーバーが新しい版に入れ替わっていたら読み直す（メモの書きかけがあれば、先に保存してから）
@@ -1314,8 +1315,16 @@ let noteCfg = Object.assign({}, NOTE_DEF, PREFS.notify || {});
   if (Object.keys(old).length) savePref(old).then(() => { localStorage.removeItem("notify:" + CONFIG.root); localStorage.removeItem("theme"); localStorage.removeItem("accent"); applyTheme(); noteUi(); });
 })();
 const notePop = $("#notepop");
+// Mac では、お知らせはサーバーが通知センターに出す（タブを閉じていても届く・ブラウザの許可は要らない）。
+// ほかの OS では、これまでどおりブラウザの通知を使う。
+const MAC_NOTE = !!CONFIG.macNotify;
+const notePerm = () => MAC_NOTE ? "granted" : canNote ? Notification.permission : "unsupported";
+const MAC_HELP = "Mac で出ないときは、システム設定 → 通知 →「スクリプトエディタ」の通知をオンにしてください。";
+// この画面を見ているかどうかをサーバーに伝える（見ているときは通知を出さない）
+function sendFocus() { if (!MAC_NOTE) return; fetch("/focus", { method: "POST", headers: { "content-type": "application/json", "x-memo": "1" }, body: JSON.stringify({ c: CID, on: document.visibilityState === "visible" && document.hasFocus() }) }).catch(() => {}); }
+addEventListener("focus", sendFocus); addEventListener("blur", sendFocus); document.addEventListener("visibilitychange", sendFocus);
 function noteUi() {
-  const perm = canNote ? Notification.permission : "unsupported", live = noteCfg.on && perm === "granted";
+  const perm = notePerm(), live = noteCfg.on && perm === "granted";
   $("#note-on").checked = noteCfg.on && perm !== "denied";
   notePop.querySelectorAll("[data-k]").forEach(c => { c.checked = !!noteCfg[c.dataset.k]; c.disabled = !live; });
   $("#note-st").textContent = live ? "オン" : "オフ"; $("#note-btn").dataset.tip = "お知らせ：" + (live ? "オン" : "オフ");
@@ -1326,17 +1335,19 @@ function noteUi() {
   m.textContent = perm === "unsupported" ? "このブラウザはお知らせに対応していません。"
     : perm === "denied" ? "ブラウザでお知らせが止められています。アドレス欄の左の印から、このページのお知らせを「許可」にしてください。"
     : noteCfg.on && perm === "default" ? "このページでは、まだお知らせが許可されていません。「試しに1件出す」を押すと、ブラウザが許可を聞きます。"
-    : live ? "Mac で出ないときは、システム設定 → 通知 で、使っているブラウザの通知を許可してください。" : "";
+    : live ? (MAC_NOTE ? "Mac の通知センターに出します。タブを閉じていても届きます。" + MAC_HELP : "Mac で出ないときは、システム設定 → 通知 で、使っているブラウザの通知を許可してください。") : "";
 }
 // 変えた項目だけを送る。返ってきた（ほかのタブの変更も入った）設定で、手元を合わせ直す。
 function noteSave(part) { savePref({ notify: part }).then(() => { noteCfg = Object.assign({}, NOTE_DEF, PREFS.notify || {}); noteUi(); if (!wz.hidden) wzNoteUi(); }); noteUi(); }
 // オンにするときは許可を聞く。断られた・対応していないときは、オフのまま残す（見た目と保存がずれないように）。
 async function noteTurn(on) {
+  if (MAC_NOTE) { noteCfg.on = on; return noteSave({ on }); }
   if (on && canNote && Notification.permission === "default") { try { await Notification.requestPermission(); } catch {} }
   if (on && (!canNote || Notification.permission === "denied")) on = false;
   noteCfg.on = on; noteSave({ on });
 }
 function notify(kind, title, body, tag, always) {
+  if (MAC_NOTE) return; // Mac ではサーバーが出すので、ここでは出さない（二重にならないように）
   if (!canNote || Notification.permission !== "granted" || (!always && (!noteCfg.on || !noteCfg[kind]))) return;
   if (!always && document.visibilityState === "visible" && document.hasFocus()) return; // 見ているときは出さない
   try { const n = new Notification(title, { body, tag: CONFIG.root + "|" + (tag || title + body) }); n.onclick = () => { window.focus(); n.close(); }; } catch {}
@@ -1345,6 +1356,7 @@ $("#note-on").onchange = e => noteTurn(e.target.checked);
 notePop.querySelectorAll("[data-k]").forEach(c => c.onchange = () => { noteCfg[c.dataset.k] = c.checked; noteSave({ [c.dataset.k]: c.checked }); });
 $("#note-allow").onclick = async () => { await noteTurn(true); };
 $("#note-test").onclick = async () => {
+  if (MAC_NOTE) { await fetch("/notify-test", { method: "POST", headers: { "content-type": "application/json", "x-memo": "1" }, body: "{}" }).catch(() => {}); return; }
   if (canNote && Notification.permission === "default") { try { await Notification.requestPermission(); } catch {} }
   notify("", `${CONFIG.title}：お知らせの試し`, "このようにデスクトップに出ます。", "test", true); noteUi();
 };
@@ -1373,7 +1385,7 @@ noteUi();
 // その人がまだ一度も見ていないときだけ、最初に出す（見たかどうかはホームの .dev-status/prefs.json に残る）。
 const wz = $("#wz"), WZ_N = 5; let wzStep = 0, wzPrevFocus = null;
 function wzNoteUi() {
-  const perm = canNote ? Notification.permission : "unsupported";
+  const perm = notePerm();
   $("#wz-note-on").checked = noteCfg.on && perm !== "denied";
   $("#wz-kinds").classList.toggle("off", !$("#wz-note-on").checked);
   $("#wz-kinds").querySelectorAll("[data-k]").forEach(c => c.checked = !!noteCfg[c.dataset.k]);
@@ -1381,6 +1393,7 @@ function wzNoteUi() {
   m.className = "wz-msg" + (perm === "denied" || perm === "unsupported" ? " ng" : "");
   m.textContent = perm === "unsupported" ? "このブラウザはお知らせに対応していません。この手順は飛ばしてかまいません。"
     : perm === "denied" ? "ブラウザでお知らせが止められています。アドレス欄の左の印から、このページのお知らせを「許可」にしてください。"
+    : MAC_NOTE ? (noteCfg.on ? "Mac の通知センターに出します。タブを閉じていても届きます。「試しに1件出す」で確かめてください。" + MAC_HELP : "オンにすると、Mac の通知センターに出します。")
     : perm === "granted" && noteCfg.on ? "受け取ります。Mac で出ないときは、システム設定 → 通知 で、使っているブラウザを許可してください。"
     : "オンにすると、ブラウザがお知らせの許可を聞きます。「許可」を選んでください。";
 }
