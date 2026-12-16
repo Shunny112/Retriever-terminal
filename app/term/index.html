@@ -55,6 +55,12 @@ window.T = {
     term.write(`\r\n\x1b[2m[シェルが終わりました${code ? `（終了コード ${code}）` : ""}。⌘W でこの面を閉じます]\x1b[0m\r\n`);
   },
   focus() { term.focus(); },
+  // アプリの設定（⌘,）から: 文字の大きさ、Option キーを Meta にするか
+  prefs(p) {
+    if (p.fontSize && term.options.fontSize !== p.fontSize) term.options.fontSize = p.fontSize;
+    term.options.macOptionIsMeta = !!p.optionMeta;
+    try { fit.fit(); } catch {}
+  },
 };
 send({ t: "ready", cols: term.cols, rows: term.rows });
 term.focus();

@@ -214,6 +214,87 @@ final class WeakScriptHandler: NSObject, WKScriptMessageHandler {
   func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) { target?.userContentController(c, didReceive: m) }
 }
 
+// ---- ターミナルの設定（設定の窓で変える）----
+enum TermPrefs {
+  static let sizes: [Double] = [11, 12, 12.5, 13, 14, 15, 16, 18]
+  static var fontSize: Double { let v = UserDefaults.standard.double(forKey: "termFontSize"); return v > 0 ? v : 12.5 }
+  static var optionMeta: Bool { UserDefaults.standard.bool(forKey: "termOptionMeta") }
+  static var js: String { "window.T && T.prefs({ fontSize: \(fontSize), optionMeta: \(optionMeta) })" }
+}
+
+// ---- 設定の窓（⌘,）----
+final class SettingsController: NSWindowController, NSWindowDelegate {
+  weak var main: MainController?
+  let translucent = NSButton(checkboxWithTitle: "窓を透かす（後ろの壁紙をぼかして見せる。少し重くなります）", target: nil, action: nil)
+  let fontPop = NSPopUpButton()
+  let optMeta = NSButton(checkboxWithTitle: "Option キーを Meta キーとして使う（シェルで ⌥B・⌥F などを使うとき）", target: nil, action: nil)
+  let themeBtn = NSButton(title: "見た目と色…", target: nil, action: nil)
+  let noteBtn = NSButton(title: "お知らせ…", target: nil, action: nil)
+  let verBtn = NSButton(title: "新しい版・自動の更新…", target: nil, action: nil)
+  let siteNote = NSTextField(wrappingLabelWithString: "")
+
+  convenience init(main: MainController) {
+    let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 10), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+    w.title = "設定"; w.appearance = NSAppearance(named: .darkAqua); w.isReleasedWhenClosed = false
+    self.init(window: w)
+    self.main = main; w.delegate = self
+    func head(_ t: String) -> NSTextField { let l = NSTextField(labelWithString: t); l.font = .systemFont(ofSize: 13, weight: .semibold); return l }
+    translucent.target = self; translucent.action = #selector(changed)
+    optMeta.target = self; optMeta.action = #selector(changed)
+    fontPop.target = self; fontPop.action = #selector(changed)
+    fontPop.addItems(withTitles: TermPrefs.sizes.map { $0 == 12.5 ? "12.5（標準）" : String(format: "%g", $0) })
+    let fontRow = NSStackView(views: [NSTextField(labelWithString: "文字の大きさ"), fontPop]); fontRow.spacing = 8
+    for (b, sel) in [(themeBtn, #selector(openTheme)), (noteBtn, #selector(openNote)), (verBtn, #selector(openVer))] { b.target = self; b.action = sel; b.bezelStyle = .rounded }
+    let siteRow = NSStackView(views: [themeBtn, noteBtn, verBtn]); siteRow.spacing = 8
+    siteNote.font = .systemFont(ofSize: 11.5); siteNote.textColor = .secondaryLabelColor
+    let stack = NSStackView(views: [
+      head("窓"), translucent,
+      head("ターミナル"), fontRow, optMeta,
+      head("サイト（すべてのプロジェクトで共通）"), siteRow, siteNote,
+    ])
+    stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 8
+    stack.setCustomSpacing(18, after: translucent); stack.setCustomSpacing(18, after: optMeta)
+    stack.edgeInsets = NSEdgeInsets(top: 20, left: 24, bottom: 22, right: 24)
+    stack.translatesAutoresizingMaskIntoConstraints = false
+    let root = NSView(); root.addSubview(stack); w.contentView = root
+    NSLayoutConstraint.activate([
+      stack.topAnchor.constraint(equalTo: root.topAnchor), stack.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+      stack.leadingAnchor.constraint(equalTo: root.leadingAnchor), stack.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+      root.widthAnchor.constraint(equalToConstant: 480), siteNote.widthAnchor.constraint(equalToConstant: 432),
+    ])
+    refresh()
+    w.center()
+  }
+
+  // いまの値を画面に出す。サイトのボタンは、サイトの面があるときだけ押せる。
+  func refresh() {
+    translucent.state = Palette.translucent ? .on : .off
+    optMeta.state = TermPrefs.optionMeta ? .on : .off
+    fontPop.selectItem(at: TermPrefs.sizes.firstIndex(of: TermPrefs.fontSize) ?? 2)
+    let ok = main?.sitePane() != nil
+    for b in [themeBtn, noteBtn, verBtn] { b.isEnabled = ok }
+    siteNote.stringValue = ok ? "見た目・お知らせ・自動の更新は、サイトの中の設定を開きます。どのプロジェクトで変えても、すべてに効きます。" : "サイトの面がないので開けません。プロジェクトのサイトを開いてから選んでください。"
+  }
+  func windowDidBecomeKey(_ notification: Notification) { refresh() }
+
+  @objc func changed() {
+    UserDefaults.standard.set(TermPrefs.sizes[max(0, fontPop.indexOfSelectedItem)], forKey: "termFontSize")
+    UserDefaults.standard.set(optMeta.state == .on, forKey: "termOptionMeta")
+    if (translucent.state == .on) != Palette.translucent { main?.setTranslucent(translucent.state == .on) }
+    main?.applyTermPrefs()
+  }
+  // サイトの中の設定の窓を、サイトの面で開く
+  func runInSite(_ js: String) {
+    guard let m = main, let p = m.sitePane() else { return refresh() }
+    window?.close()
+    m.window?.makeKeyAndOrderFront(nil); m.focus(p)
+    p.web.evaluateJavaScript(js)
+  }
+  @objc func openTheme() { runInSite("typeof openTheme === 'function' && openTheme()") }
+  @objc func openNote() { runInSite("typeof openNote === 'function' && openNote()") }
+  @objc func openVer() { runInSite("typeof openVer === 'function' && (openVer(), typeof verLoad === 'function' && verLoad(true))") }
+}
+
 // ---- 小さな部品 ----
 
 // クリックを下に通す膜
@@ -553,7 +634,9 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHan
       guard isTerm, let u = url, u.isFileURL, let page = Pane.termPage, u.standardizedFileURL.path == page.standardizedFileURL.path else { return }
       let cols = (body["cols"] as? NSNumber)?.intValue ?? 80, rows = (body["rows"] as? NSNumber)?.intValue ?? 24
       switch t {
-      case "ready": if let s = shell { s.resize(cols: cols, rows: rows) } else { startShell(cols: cols, rows: rows) }
+      case "ready":
+        web.evaluateJavaScript(TermPrefs.js)
+        if let s = shell { s.resize(cols: cols, rows: rows) } else { startShell(cols: cols, rows: rows) }
       case "in": if let d = body["d"] as? String { shell?.write(Data(d.utf8)) }
       case "bin": if let d = body["d"] as? String { shell?.write(Data(d.unicodeScalars.map { UInt8(truncatingIfNeeded: $0.value) })) }
       case "size": shell?.resize(cols: cols, rows: rows)
@@ -790,7 +873,7 @@ final class TabBar: NSView {
 }
 
 // ---- 窓 ----
-final class MainController: NSWindowController, NSWindowDelegate {
+final class MainController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
   let bar = TabBar()
   let area = NSView()
   let blur = NSVisualEffectView()
@@ -805,10 +888,32 @@ final class MainController: NSWindowController, NSWindowDelegate {
     for f in floats { f.applyLook() }
     for t in tabs { for p in t.panes { p.paint() } }
   }
-  @objc func toggleTranslucent(_ sender: NSMenuItem) {
-    UserDefaults.standard.set(!Palette.translucent, forKey: "translucent")
-    sender.state = Palette.translucent ? .on : .off
+  @objc func toggleTranslucent(_ sender: NSMenuItem) { setTranslucent(!Palette.translucent) }
+  func setTranslucent(_ on: Bool) {
+    UserDefaults.standard.set(on, forKey: "translucent")
     applyLook()
+    settings?.refresh()
+  }
+  // メニューの「窓を透かす」のチェックを、いまの値に合わせる（設定の窓で変えても合うように）
+  func validateMenuItem(_ item: NSMenuItem) -> Bool {
+    if item.action == #selector(toggleTranslucent(_:)) { item.state = Palette.translucent ? .on : .off }
+    return true
+  }
+  // ターミナルの面に、文字の大きさなどを当て直す
+  func applyTermPrefs() {
+    for t in tabs { for p in t.panes where p.isTerm { p.web.evaluateJavaScript(TermPrefs.js) } }
+    for f in floats where f.pane.isTerm { f.pane.web.evaluateJavaScript(TermPrefs.js) }
+  }
+  // サイトを出している面（選んでいる面を先に）
+  func sitePane() -> Pane? {
+    let isSite = { (p: Pane) in !p.isTerm && p.baseURL != nil }
+    if let a = currentTab?.active, isSite(a) { return a }
+    return currentTab?.panes.first(where: isSite) ?? tabs.lazy.flatMap { $0.panes }.first(where: isSite)
+  }
+  var settings: SettingsController?
+  @objc func openSettings() {
+    if settings == nil { settings = SettingsController(main: self) }
+    settings?.refresh(); settings?.showWindow(nil); settings?.window?.makeKeyAndOrderFront(nil)
   }
   var tabs: [Tab] = []
   var current = 0
@@ -1200,6 +1305,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     let app = NSMenu()
     item(app, "Retriever について", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), "")
+    item(app, "設定…", #selector(MainController.openSettings), ",", target: m)
     item(app, "Dock に追加", #selector(pinToDockMenu), "", target: self)
     app.addItem(.separator())
     item(app, "Retriever を隠す", #selector(NSApplication.hide(_:)), "h")
