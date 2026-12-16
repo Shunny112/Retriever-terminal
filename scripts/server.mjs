@@ -748,7 +748,7 @@ const server = http.createServer(async (req, res) => {
     try { const p = savePrefs(body || {}); send("prefs", p); return json(200, p); } catch (e) { return json(500, { error: e.message }); }
   }
   if (u.pathname === "/memo" || u.pathname.startsWith("/memo/")) { if ((await memoRoute(req, res, u)) !== false) return; }
-  if (u.pathname === "/") { return sendBody(req, res, 200, { "content-type": TYPES[".html"], "cache-control": "no-store" }, page.replace("/*CONFIG*/{}", pageConfig()).replace("/*PREFS*/{}", () => JSON.stringify(readPrefs()).replace(/</g, "\\u003c"))); }
+  if (u.pathname === "/") { return sendBody(req, res, 200, { "content-type": TYPES[".html"], "cache-control": "no-store" }, page.replace("/*CONFIG*/{}", () => pageConfig()).replace("/*PREFS*/{}", () => JSON.stringify(readPrefs()).replace(/</g, "\\u003c"))); }
   if (u.pathname === "/series") {
     const R = { "1h": 3600e3, "6h": 6 * 3600e3, "24h": 24 * 3600e3, "7d": 7 * 24 * 3600e3 }[u.searchParams.get("range")] || 3600e3;
     return sendBody(req, res, 200, { "content-type": "application/json", "cache-control": "no-store" }, JSON.stringify(series(R)));
