@@ -7,7 +7,10 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'">
 <link rel="stylesheet" href="vendor/xterm.css">
 <style>
-  html, body { margin:0; height:100%; background:#1c1c2b; overflow:hidden; }
+  html, body { margin:0; height:100%; background:var(--term-bg, #1c1c2b); overflow:hidden; }
+  /* 日本語入力で変換中の文字。xterm の決め打ち（黒地に白）ではなく、ターミナルの配色に合わせ、下線で変換中とわかるようにする */
+  .xterm .composition-view { background:var(--term-bg) !important; color:var(--term-fg) !important; text-decoration:underline 1px; text-underline-offset:3px;
+    box-shadow:0 0 0 1px var(--term-sel); border-radius:2px; padding:0 1px; }
   /* 日本語などの全角の文字は、ヒラギノ角ゴを少し大きくして 2 マスに合わせる（そのままだと小さく、字の間が空いて見える） */
   @font-face { font-family:"RetrieverCJK"; font-weight:400; size-adjust:107%; src:local("HiraginoSans-W3"), local("Hiragino Sans W3"), local("HiraginoKakuGothicProN-W3");
     unicode-range:U+2E80-2FFF, U+3000-30FF, U+3100-33FF, U+3400-4DBF, U+4E00-9FFF, U+AC00-D7AF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF; }
@@ -38,6 +41,12 @@ const term = new Terminal({
     brightBlack: "#635677", brightRed: "#ef92ae", brightGreen: "#9ed3a7", brightYellow: "#edc793", brightBlue: "#9cafe9", brightMagenta: "#cfa8f0", brightCyan: "#9cd0da", brightWhite: "#ede6f7",
   },
 });
+// ターミナルの配色を CSS の変数にする（地・変換中の欄が、選んでいる配色に合うように）
+function syncColors() {
+  const t = term.options.theme || {}, r = document.documentElement.style;
+  r.setProperty("--term-bg", t.background || "#1c1c2b"); r.setProperty("--term-fg", t.foreground || "#d6cbe6"); r.setProperty("--term-sel", t.selectionBackground || "#372a52");
+}
+syncColors();
 const fit = new FitAddon.FitAddon();
 term.loadAddon(fit);
 term.loadAddon(new Unicode11Addon.Unicode11Addon()); term.unicode.activeVersion = "11";
@@ -74,6 +83,7 @@ window.T = {
   prefs(p) {
     if (p.fontSize && term.options.fontSize !== p.fontSize) term.options.fontSize = p.fontSize;
     term.options.macOptionIsMeta = !!p.optionMeta;
+    if (p.theme && typeof p.theme === "object") { term.options.theme = { ...term.options.theme, ...p.theme }; syncColors(); }
     try { fit.fit(); } catch {}
   },
 };
