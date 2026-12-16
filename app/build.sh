@@ -20,13 +20,20 @@ swiftc -O -target arm64-apple-macos13 -o "$TMP/arm64" "$HERE/DevStatus.swift"
 swiftc -O -target x86_64-apple-macos13 -o "$TMP/x86_64" "$HERE/DevStatus.swift"
 lipo -create -output "$APP/Contents/MacOS/DevStatus" "$TMP/arm64" "$TMP/x86_64"
 
-# アイコン
-swiftc -O -o "$TMP/mkicon" "$HERE/make-icon.swift"
+# アイコン：app/icon.png（1024×1024、角の外は透明）があればそれを使う。無ければ make-icon.swift で描く。
 mkdir "$TMP/AppIcon.iconset"
-for n in 16 32 128 256 512; do
-  "$TMP/mkicon" "$TMP/AppIcon.iconset/icon_${n}x${n}.png" "$n"
-  "$TMP/mkicon" "$TMP/AppIcon.iconset/icon_${n}x${n}@2x.png" "$((n * 2))"
-done
+if [ -f "$HERE/icon.png" ]; then
+  for n in 16 32 128 256 512; do
+    sips -z "$n" "$n" "$HERE/icon.png" --out "$TMP/AppIcon.iconset/icon_${n}x${n}.png" >/dev/null
+    sips -z "$((n * 2))" "$((n * 2))" "$HERE/icon.png" --out "$TMP/AppIcon.iconset/icon_${n}x${n}@2x.png" >/dev/null
+  done
+else
+  swiftc -O -o "$TMP/mkicon" "$HERE/make-icon.swift"
+  for n in 16 32 128 256 512; do
+    "$TMP/mkicon" "$TMP/AppIcon.iconset/icon_${n}x${n}.png" "$n"
+    "$TMP/mkicon" "$TMP/AppIcon.iconset/icon_${n}x${n}@2x.png" "$((n * 2))"
+  done
+fi
 iconutil -c icns "$TMP/AppIcon.iconset" -o "$APP/Contents/Resources/AppIcon.icns"
 
 # スキルを中に入れておく（まだスキルを入れていない人が、アプリだけで使い始められるように）
