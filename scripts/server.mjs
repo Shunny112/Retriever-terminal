@@ -785,7 +785,17 @@ const server = http.createServer(async (req, res) => {
   if (u.pathname === "/guide") {
     return fs.readFile(path.join(SKILL_DIR, "GUIDE.md"), (e, buf) => {
       if (e) { res.writeHead(404); return res.end(); }
-      sendDoc(res, ".md", buf, true, "GUIDE.md");
+      // 章（## の見出し）ごとに折りたたむ。初めはすべて閉じておき、見たい章だけ開く
+      let h = md2html(buf.toString("utf8"), "使い方");
+      const at = h.indexOf("<h2>");
+      if (at >= 0) {
+        const end = h.lastIndexOf("</body>");
+        const secs = h.slice(at, end).split(/(?=<h2>)/).map(s => s.replace(/^<h2>([\s\S]*?)<\/h2>/, "<details><summary>$1</summary>") + "</details>");
+        const css = "<style>details{border-bottom:1px solid #e2e2de}details>summary{cursor:pointer;list-style:none;padding:13px 4px;font-size:16px;font-weight:600}details>summary::-webkit-details-marker{display:none}details>summary::before{content:\"›\";display:inline-block;width:18px;color:#8a8a86;transition:transform .15s}details[open]>summary::before{transform:rotate(90deg)}details[open]{padding-bottom:10px}</style>";
+        h = h.slice(0, at).replace("</head>", css + "</head>") + secs.join("") + h.slice(end);
+      }
+      res.writeHead(200, { ...DOC_HEADERS, "content-type": TYPES[".html"] });
+      res.end(h + HEIGHT_JS);
     });
   }
   if (u.pathname.startsWith("/doc/")) {

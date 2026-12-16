@@ -753,7 +753,10 @@ const hide = (id, h) => { $(id).hidden = h; };
 // ---- タブ ----
 const TAB_KEY = "tab:" + CONFIG.root;
 let curTab = "overview";
+// 使い方を出しているか。資料の一覧から選んだ資料とは別に扱い、ほかの画面や資料の画面に移ったら、前の資料に戻す
+var GUIDE_ON = false;
 function showTab(name, push) {
+  if (GUIDE_ON && !showTab.keep) { GUIDE_ON = false; docCur = localStorage.getItem(DOC_KEY) || ""; pickDefault(); fillDocs(); if (allDocs().length) loadDoc(); }
   const pane = document.querySelector(`[data-pane="${name}"]`);
   if (!pane || pane.hidden) name = "overview";
   curTab = name;
@@ -1198,7 +1201,7 @@ setInterval(() => HIDDEN() || loadSeries(), (CONFIG.iv?.sites || 30) * 1000);
 // ---- 資料 ----
 // 左にカテゴリごとの一覧と検索、右に中身。番号違いの古い版は「古い版も出す」を入れたときだけ出す。
 const DOC_KEY = "doc:" + CONFIG.root, CAT_ORDER = CONFIG.catOrder || [];
-let docCur = localStorage.getItem(DOC_KEY) || "";
+let docCur = localStorage.getItem(DOC_KEY) || ""; if (docCur === "guide:") docCur = "";
 const catOpen = {};
 $("#docs-where").textContent = `${CONFIG.docsDir === "." ? "プロジェクト直下" : CONFIG.docsDir + "/"} の .md と .html。直すと、ここがすぐ読み直されます`;
 const catRank = c => { const i = CAT_ORDER.indexOf(c); return i < 0 ? CAT_ORDER.length - 1.5 : i; };
@@ -1207,7 +1210,7 @@ const GUIDE = { f: "guide:", title: "Retriever の使い方", cat: "使い方", 
 const allDocs = () => PINS.concat(DOCS, [GUIDE]);
 const docUrl = d => d.guide ? "/guide" : d.pin != null ? `/pin/${d.pin}/${encodeURIComponent(d.name)}` : "/doc/" + encodeURIComponent(d.f);
 const openGuide = () => openDoc(GUIDE.f);
-function openDoc(f) { const same = curTab === "docs"; docCur = f; localStorage.setItem(DOC_KEY, f); if (f === GUIDE.f) fillDocs(); showTab("docs"); if (same) scrollTo(0, 0); loadDoc(); fillDocs(); }
+function openDoc(f) { const same = curTab === "docs"; docCur = f; GUIDE_ON = f === GUIDE.f; if (!GUIDE_ON) localStorage.setItem(DOC_KEY, f); else fillDocs(); showTab.keep = true; showTab("docs"); showTab.keep = false; if (same) scrollTo(0, 0); loadDoc(); fillDocs(); }
 // 一覧に並んでいる順で、前・次の資料に移る
 function docStep(dir) { const fs = [...document.querySelectorAll("#pinlist button, #doclist button")].map(b => b.dataset.f); const n = fs[fs.indexOf(docCur) + dir]; if (n) openDoc(n); }
 function docNavState() { const fs = [...document.querySelectorAll("#pinlist button, #doclist button")].map(b => b.dataset.f), i = fs.indexOf(docCur); $("#docprev").disabled = i <= 0; $("#docnext").disabled = i < 0 || i >= fs.length - 1; }
