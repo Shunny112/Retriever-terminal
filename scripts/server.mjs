@@ -9,7 +9,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
-import { execFile, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { detect, projectRoot } from "./detect.mjs";
 import { createAgentWatcher, recentWorkDirs } from "./agents.mjs";
@@ -517,12 +517,13 @@ function addProject(dir) {
 }
 async function startProject(root) {
   if (!Object.prototype.hasOwnProperty.call(readReg(), root)) throw new Error("一覧にないプロジェクトです");
-  const cur = running(root); if (cur) return cur.url;
+  // 同じ版が動いていればそのまま開く。古い版が動いていれば、新しく起動したサーバーが古いほうを止めて入れ替わる。
+  const cur = running(root); if (cur && cur.build === BUILD) return cur.url;
   const dir = path.join(root, ".dev-status"); fs.mkdirSync(dir, { recursive: true });
   const log = fs.openSync(path.join(dir, "server.log"), "w");
   spawn(process.execPath, [path.join(here, "server.mjs"), "--project", root], { detached: true, stdio: ["ignore", log, log] }).unref();
   fs.closeSync(log);
-  for (let i = 0; i < 30; i++) { await new Promise(r => setTimeout(r, 200)); const s = running(root); if (s) return s.url; }
+  for (let i = 0; i < 50; i++) { await new Promise(r => setTimeout(r, 200)); const s = running(root); if (s && s.build === BUILD) return s.url; }
   throw new Error(`起動できませんでした。${path.join(dir, "server.log")} を見てください。`);
 }
 
@@ -649,7 +650,15 @@ try {
   const info = JSON.parse(fs.readFileSync(INFO, "utf8"));
   process.kill(info.pid, 0);
   const ok = await fetch(info.url + "state", { signal: AbortSignal.timeout(2000) }).then(r => r.ok).catch(() => false);
-  if (ok && info.pid !== process.pid) { console.log(`すでに動いています: ${info.url}（プロセス番号 ${info.pid}）`); process.exit(0); }
+  if (ok && info.pid !== process.pid) {
+    if (info.build === BUILD) { console.log(`すでに動いています: ${info.url}（プロセス番号 ${info.pid}）`); process.exit(0); }
+    // 古い版のサーバーが動いている。このスキルのサーバーだと確かめてから止め、新しい版に入れ替える。
+    let cmd = ""; try { cmd = execFileSync("ps", ["-p", String(info.pid), "-o", "command="], { encoding: "utf8" }); } catch {}
+    if (!/dev-status-site[\/\\]scripts[\/\\]server\.mjs/.test(cmd) || !cmd.includes(ROOT)) { console.log(`すでに別のプロセスが動いています: ${info.url}（プロセス番号 ${info.pid}）`); process.exit(0); }
+    console.log(`古い版のサーバー（プロセス番号 ${info.pid}）を止めて、新しい版に入れ替えます。`);
+    try { process.kill(info.pid, "SIGTERM"); } catch {}
+    for (let i = 0; i < 30; i++) { try { process.kill(info.pid, 0); await new Promise(r => setTimeout(r, 100)); } catch { break; } }
+  }
 } catch {}
 let tries = 0;
 server.on("error", e => {
@@ -658,7 +667,7 @@ server.on("error", e => {
 });
 server.on("listening", () => {
   const url = `http://${HOST}:${PORT}/`;
-  fs.writeFileSync(INFO, JSON.stringify({ pid: process.pid, port: PORT, url, project: ROOT, startedAt: now() }, null, 1));
+  fs.writeFileSync(INFO, JSON.stringify({ pid: process.pid, port: PORT, url, project: ROOT, build: BUILD, startedAt: now() }, null, 1));
   register();
   console.log(`${url}  （${TITLE}・${ROOT}）`);
 });

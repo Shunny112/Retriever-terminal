@@ -15,17 +15,25 @@ open_url() {
   if command -v open >/dev/null 2>&1; then open "$U"; elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$U" >/dev/null 2>&1; fi
   return 0
 }
-if [ -f "$PROJ/.dev-status/server.json" ]; then
-  PID=$(node -e 'try{console.log(require(process.argv[1]).pid)}catch{}' "$PROJ/.dev-status/server.json")
+# この版の印（server.mjs と同じ計算）。動いているサーバーの版と違えば、新しい版に入れ替える。
+BUILD=$(node -e 'const fs=require("fs"),p=require("path");const s=fs.readFileSync(p.join(process.argv[1],"index.html"),"utf8")+fs.readFileSync(p.join(process.argv[1],"server.mjs"),"utf8");let h=0;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;console.log((h>>>0).toString(36))' "$HERE")
+INFO="$PROJ/.dev-status/server.json"
+info() { node -e 'try{console.log(require(process.argv[1])[process.argv[2]]||"")}catch{}' "$INFO" "$1"; }
+if [ -f "$INFO" ]; then
+  PID=$(info pid)
   if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
-    node -e 'const i=require(process.argv[1]);console.log("すでに動いています: "+i.url+"（プロセス番号 "+i.pid+"）")' "$PROJ/.dev-status/server.json"; open_url; exit 0
+    if [ "$(info build)" = "$BUILD" ]; then
+      echo "すでに動いています: $(info url)（プロセス番号 ${PID}）"; open_url; exit 0
+    fi
+    echo "古い版のサーバー（プロセス番号 ${PID}）が動いているので、新しい版に入れ替えます。"
+  else
+    rm -f "$INFO"
   fi
 fi
-rm -f "$PROJ/.dev-status/server.json"
 nohup node "$HERE/server.mjs" --project "$PROJ" > "$PROJ/.dev-status/server.log" 2>&1 &
-for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-  if [ -f "$PROJ/.dev-status/server.json" ]; then
-    node -e 'const i=require(process.argv[1]);console.log("起動しました: "+i.url+"（プロセス番号 "+i.pid+"）")' "$PROJ/.dev-status/server.json"; open_url; exit 0
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
+  if [ -f "$INFO" ] && [ "$(info build)" = "$BUILD" ]; then
+    echo "起動しました: $(info url)（プロセス番号 $(info pid)）"; open_url; exit 0
   fi
   sleep 0.3
 done

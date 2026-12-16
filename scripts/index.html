@@ -550,7 +550,8 @@ function projItem(p, cand) {
   const run = !cand && (p.current || p.url);
   b.innerHTML = `<span class="dot${run ? " on" : ""}"></span><span class="pt"><b>${esc(p.title)}</b><small>${esc(shortPath(p.root))}</small></span><span class="st">${cand ? "追加して開く" : p.current ? "表示中" : p.url ? "動いています" : "停止中・押すと起動"}</span>`;
   if (p.current) b.setAttribute("aria-current", "true");
-  b.onclick = () => { if (cand) return openProject(p.root, true); if (p.current) return closePop(); if (p.url) location.href = p.url; else openProject(p.root); };
+  // 動いていても、サーバーに確かめてから開く（古い版なら新しい版に入れ替えてから開く）
+  b.onclick = () => { if (cand) return openProject(p.root, true); if (p.current) return closePop(); openProject(p.root); };
   li.appendChild(b); return li;
 }
 async function loadProjects(force) {
@@ -565,7 +566,7 @@ async function loadProjects(force) {
 }
 const projMsg = (text, bad) => { const m = $("#proj-msg"); m.hidden = !text; m.className = bad ? "memo-warn" : "memo-warn sub"; m.textContent = text || ""; if (text) pop.scrollTop = 0; };
 async function openProject(root, add) {
-  projMsg(`${add ? "追加して" : ""}起動しています…`);
+  projMsg(`${add ? "追加して" : ""}開いています…`);
   try {
     const r = await fetch("/projects/start", { method: "POST", headers: { "content-type": "application/json", "x-memo": "1" }, body: JSON.stringify({ root, add: !!add }) });
     const d = await r.json(); if (!r.ok) throw new Error(d.error || r.status);
@@ -1135,7 +1136,7 @@ function cmdkAll() {
   document.querySelectorAll(".tabs button").forEach((b, i) => { if (!b.hidden) items.push({ sec: "画面", t: b.querySelector(".lab").textContent, r: String(i + 1), run: () => showTab(b.dataset.tab) }); });
   PINS.forEach((d, i) => items.push({ sec: "必須の資料", t: d.title, s: d.name, r: "資料 " + (i + 1), run: () => openDoc(d.f) }));
   if (q) DOCS.filter(d => !d.old || $("#docold").checked).forEach(d => items.push({ sec: "資料", t: d.title, s: d.f, r: d.cat, run: () => openDoc(d.f) }));
-  projData.list.filter(p => !p.current).forEach(p => items.push({ sec: "プロジェクト", t: p.title, s: shortPath(p.root), r: p.url ? "動いています" : "停止中・起動して開く", run: () => p.url ? (location.href = p.url) : openProject(p.root) }));
+  projData.list.filter(p => !p.current).forEach(p => items.push({ sec: "プロジェクト", t: p.title, s: shortPath(p.root), r: p.url ? "動いています" : "停止中・起動して開く", run: () => openProject(p.root) }));
   if (q) projData.candidates.forEach(c => items.push({ sec: "プロジェクト", t: c.title, s: shortPath(c.root), r: "追加して開く", run: () => openProject(c.root, true) }));
   const off = document.body.classList.contains("side-off");
   items.push({ sec: "操作", t: "今すぐ確かめる", r: "git・本番・GitHub", run: () => $("#refresh").click() });
