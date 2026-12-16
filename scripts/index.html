@@ -1488,7 +1488,7 @@ const notePop = $("#notepop");
 // ほかの OS では、これまでどおりブラウザの通知を使う。
 const MAC_NOTE = !!CONFIG.macNotify;
 const notePerm = () => MAC_NOTE ? "granted" : canNote ? Notification.permission : "unsupported";
-const MAC_HELP = "Mac で出ないときは、システム設定 → 通知 →「スクリプトエディタ」の通知をオンにしてください。";
+const MAC_HELP = "Mac で出ないときは、システム設定 → 通知 →「Retriever」または「スクリプトエディタ」の通知をオンにしてください（アプリが出せないときは、スクリプトエディタの名前で出します）。";
 // この画面を見ているかどうかをサーバーに伝える（見ているときは通知を出さない）
 function sendFocus() { if (!MAC_NOTE) return; fetch("/focus", { method: "POST", headers: { "content-type": "application/json", "x-memo": "1" }, body: JSON.stringify({ c: CID, on: document.visibilityState === "visible" && document.hasFocus() }) }).catch(() => {}); }
 addEventListener("focus", sendFocus); addEventListener("blur", sendFocus); document.addEventListener("visibilitychange", sendFocus);

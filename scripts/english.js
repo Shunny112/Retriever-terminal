@@ -209,7 +209,7 @@ globalThis.retrieverEnglish = {
   "ライト": "Light", "ダーク": "Dark", "Mac と同じ": "System", "色": "Accent color", "選んでいる所や印の色": "Selections and indicators",
   "好きな色を選ぶ": "Custom color", "いまは、はじめの色です。": "Using the default color.", "はじめの色に戻す": "Reset color",
   "背景": "Background", "画面の地の色": "Page color", "標準": "Default", "背景に好きな色を選ぶ": "Custom background color",
-  "Mac で出ないときは、システム設定 → 通知 →「スクリプトエディタ」の通知をオンにしてください。": "If alerts don’t appear, enable Script Editor in System Settings → Notifications.",
+  "Mac で出ないときは、システム設定 → 通知 →「Retriever」または「スクリプトエディタ」の通知をオンにしてください（アプリが出せないときは、スクリプトエディタの名前で出します）。": "If alerts don’t appear, turn on notifications for Retriever or Script Editor in System Settings → Notifications (alerts come from Script Editor when the app can’t send them).",
   "オン": "On", "お知らせ：オン": "Notifications on", "このブラウザはお知らせに対応していません。": "This browser doesn’t support notifications.",
   "ブラウザでお知らせが止められています。アドレス欄の左の印から、このページのお知らせを「許可」にしてください。": "Your browser blocked notifications. Click the icon next to the address bar and allow notifications for this page.",
   "このページでは、まだお知らせが許可されていません。「試しに1件出す」を押すと、ブラウザが許可を聞きます。": "Click “Send a test notification” to request permission from your browser.",

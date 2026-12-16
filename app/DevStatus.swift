@@ -12,6 +12,7 @@
 // - ウィンドウを閉じても、サーバーは裏で動き続ける（お知らせと自動の更新は続く）
 import Cocoa
 import WebKit
+import UserNotifications
 
 enum AppLanguage {
   static let key = "retrieverLanguage"
@@ -722,7 +723,7 @@ final class SettingsController: NSWindowController, NSWindowDelegate, NSTextFiel
       return row(k.1, k.2, s)
     })
     header(localized("試す", "Test"))
-    group([row(localized("試しに1件出す", "Send a test notification"), localized("出ないときは、システム設定 → 通知 →「スクリプトエディタ」の通知をオンにしてください", "If nothing appears, turn on notifications for Script Editor in System Settings → Notifications"), ActionButton(localized("出す", "Send")) { LocalAPI.call("/notify-test", post: [:]) { _ in } })])
+    group([row(localized("試しに1件出す", "Send a test notification"), localized("出ないときは、システム設定 → 通知 で「Retriever」または「スクリプトエディタ」の通知をオンにしてください", "If nothing appears, turn on notifications for Retriever or Script Editor in System Settings → Notifications"), ActionButton(localized("出す", "Send")) { LocalAPI.call("/notify-test", post: [:]) { _ in } })])
   }
 
   // サイトの中の設定を、サイトの面で開く
@@ -1873,6 +1874,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     main.showWindow(nil)
     main.placeLights()
     NSApp.activate(ignoringOtherApps: true)
+    // 通知を「Retriever」の名前で出せるように、まだ聞いていなければ、通知の許可を一度だけ求める（許可は システム設定 → 通知 で変えられる）
+    UNUserNotificationCenter.current().getNotificationSettings { st in
+      if st.authorizationStatus == .notDetermined { UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in } }
+    }
     monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] e in self?.main.clicked(e); return e }
     // はじめて開いたときだけ、Dock に置いておくかを聞く
     if !UserDefaults.standard.bool(forKey: "dockAsked") && canPin && !inDock {
@@ -1987,6 +1992,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     NSApp.mainMenu = bar
     NSApp.helpMenu = help
   }
+}
+
+// 通知だけ出して終わるモード（サーバーが呼ぶ）: DevStatus --notify <題> <本文>
+// 通知センターに「Retriever」の通知として出すため、アプリ自身が出す（osascript だと「スクリプトエディタ」の通知になってしまう）。
+// 終わりの番号: 0=出した ／ 2=通知が許可されていない（ユーザーが切っている） ／ 1=出せなかった
+if let i = CommandLine.arguments.firstIndex(of: "--notify"), CommandLine.arguments.count > i + 2 {
+  let title = CommandLine.arguments[i + 1], body = CommandLine.arguments[i + 2]
+  // 画面は出さない（Dock にも出ない）アプリとして動かし、通知を出したら終わる
+  let nApp = NSApplication.shared
+  nApp.setActivationPolicy(.accessory)
+  let center = UNUserNotificationCenter.current()
+  func finish(_ code: Int32) { DispatchQueue.main.async { exit(code) } }
+  center.requestAuthorization(options: [.alert, .sound]) { ok, err in
+    if let err = err { FileHandle.standardError.write(Data("requestAuthorization: \(err)\n".utf8)) }
+    guard ok else { finish(err == nil ? 2 : 1); return }
+    let c = UNMutableNotificationContent()
+    c.title = title; c.body = body; c.sound = .default
+    center.add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil)) { e in
+      if let e = e { FileHandle.standardError.write(Data("add: \(e)\n".utf8)) }
+      // 通知センターに渡るまで、少し待ってから終わる
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { exit(e == nil ? 0 : 1) }
+    }
+  }
+  DispatchQueue.main.asyncAfter(deadline: .now() + 8) { exit(1) }
+  nApp.run()
 }
 
 let app = NSApplication.shared

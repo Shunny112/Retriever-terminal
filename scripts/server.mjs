@@ -79,10 +79,41 @@ function macNotify(kind, title, body, key) {
     if (kind !== "docs") body = retrieverTranslate(body || "");
   }
   console.log(`[${new Date().toLocaleTimeString("ja-JP")}] 通知: ${title} ／ ${body}`);
-  // 文字はスクリプトに埋め込まず、引数で渡す（中身に " などがあっても壊れないように）
-  execFile("osascript", ["-e", "on run argv", "-e", 'display notification (item 2 of argv) with title (item 1 of argv) sound name "Glass"', "-e", "end run", String(title).slice(0, 120), String(body || " ").slice(0, 300)],
-    { timeout: 10000 }, e => { if (e) console.error("通知を出せませんでした: " + e.message); });
+  const t = String(title).slice(0, 120), b = String(body || " ").slice(0, 300);
+  // Retriever アプリが入っていれば、アプリ自身が通知を出す（通知センターで「Retriever」の通知になる）。
+  // 無い・出せなかったときだけ osascript に戻す（この場合は「スクリプトエディタ」の通知になる）。
+  // 通知が許可されていない（終わりの番号 2）ときは、ユーザーが切ったものとして、別の方法では出さない。
+  // アプリが出せなかったら（署名などで通知を断られたとき）、6時間はアプリを使わずに osascript で出す（毎回アプリを起こさない）。
+  const bin = Date.now() - appNoteFailAt > 6 * 3600e3 ? retrieverBin() : "";
+  if (bin) {
+    execFile(bin, ["--notify", t, b], { timeout: 12000 }, e => {
+      if (!e || e.code === 2) return;
+      appNoteFailAt = Date.now();
+      console.error("アプリから通知を出せませんでした。しばらく osascript で出します: " + String(e.stderr || e.message).trim().split("\n").pop()); osaNotify(t, b);
+    });
+    return true;
+  }
+  osaNotify(t, b);
   return true;
+}
+// アプリの場所を探す。動かしているスキルがアプリの中に入っていれば、そのアプリ。
+// 「--notify」に対応した版（Info.plist に RetrieverNotify がある）のアプリだけを使う。古いアプリをこの指定で呼ぶと、
+// 通知を出さずに、アプリがもう1つ普通に起動してしまうため。スキルとアプリは別々に更新されるので、毎回確かめる（Info.plist を読むだけ）。
+let appNoteFailAt = 0;
+function retrieverBin() {
+  const inside = SKILL_DIR.match(/^(.*?\.app)\/Contents\/Resources\/skill$/);
+  const dirs = [inside && inside[1], "/Applications/Retriever.app", path.join(os.homedir(), "Applications", "Retriever.app")].filter(Boolean);
+  for (const d of dirs) {
+    const bin = path.join(d, "Contents", "MacOS", "DevStatus");
+    let plist = ""; try { plist = fs.readFileSync(path.join(d, "Contents", "Info.plist"), "utf8"); } catch {}
+    if (/<key>RetrieverNotify<\/key>\s*<true\s*\/>/.test(plist) && fs.existsSync(bin)) return bin;
+  }
+  return "";
+}
+function osaNotify(t, b) {
+  // 文字はスクリプトに埋め込まず、引数で渡す（中身に " などがあっても壊れないように）
+  execFile("osascript", ["-e", "on run argv", "-e", 'display notification (item 2 of argv) with title (item 1 of argv) sound name "Glass"', "-e", "end run", t, b],
+    { timeout: 10000 }, e => { if (e) console.error("通知を出せませんでした: " + e.message); });
 }
 
 // 応答時間の記録（グラフ用）。7日分を history.json に残す。
