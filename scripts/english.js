@@ -3,6 +3,8 @@ globalThis.retrieverEnglish = {
   "メニュー": "Menu",
   "左の一覧を閉じる（¥）": "Hide sidebar (¥)",
   "左の一覧を閉じる": "Hide sidebar",
+  "左の一覧をしまう（¥）": "Hide sidebar (¥)",
+  "左の一覧をしまう・出す": "Hide or show sidebar",
   "プロジェクトを切り替える": "Switch projects",
   "読み込んでいます": "Loading…",
   "切り替え ▾": "Switch ▾",

@@ -114,7 +114,9 @@ kbd { display:inline-block; min-width:18px; text-align:center; font-family:var(-
 #side-open { position:fixed; top:12px; left:12px; z-index:21; }
 body.side-off .side { display:none; }
 body.side-off .main { margin-left:0; }
-body.side-off .topbar { padding-left:150px; }
+body.side-off .topbar { padding-left:18px; }
+.topbar #side-btn { margin-left:-10px; }
+body.side-off #side-btn { color:var(--text); }
 body.side-off .actionbar { left:0; }
 body.side-off .pane { max-width:1480px; }
 
@@ -510,7 +512,7 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
 </div>
 
 <main class="main">
-<div class="topbar"><button type="button" class="searchbar" id="cmdk-open"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5l3 3"/></svg><span>画面・資料・プロジェクト・操作を探す…</span><kbd>⌘</kbd><kbd>K</kbd></button>
+<div class="topbar"><button type="button" class="ab icon" id="side-btn" data-tip="左の一覧をしまう（¥）" aria-label="左の一覧をしまう・出す" aria-pressed="false"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6.5 3v10"/></svg></button><button type="button" class="searchbar" id="cmdk-open"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5l3 3"/></svg><span>画面・資料・プロジェクト・操作を探す…</span><kbd>⌘</kbd><kbd>K</kbd></button>
 <div class="tools">
   <button type="button" class="ab" id="term-btn" hidden data-tip="このプロジェクトのフォルダをターミナルで開く" aria-label="ターミナルで開く"><svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M7 10l3 2.5L7 15M12.5 15H17"/></svg><span id="term-l">ターミナル</span></button>
   <button type="button" class="ab icon" id="term-pick" hidden data-tip="開くアプリを選ぶ" aria-label="ターミナルのアプリを選ぶ" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
@@ -1357,8 +1359,10 @@ termPop.addEventListener("keydown", e => { if (e.key === "Escape") { closeTermPo
 termUi();
 $("#refresh").onclick = async () => { const b = $("#refresh"), l = $("#refresh-l"); b.disabled = true; b.classList.add("spin"); l.textContent = "確かめています…"; try { await fetch("/refresh", { method: "POST" }); } catch {} setTimeout(() => { b.disabled = false; b.classList.remove("spin"); l.textContent = "確かめる"; }, 1500); };
 const SIDE_KEY = "side-off";
-function setSide(off) { document.body.classList.toggle("side-off", off); $("#side-open").hidden = !off; localStorage.setItem(SIDE_KEY, off ? "1" : ""); if (off) closePop(); }
-$("#side-close").onclick = () => { setSide(true); $("#side-open").focus(); };
+// 左の一覧をしまう・出す。上の帯のいちばん左のボタン、¥ キー、⌘K から切り替える
+function setSide(off) { document.body.classList.toggle("side-off", off); $("#side-open").hidden = true; const sb = $("#side-btn"); sb.setAttribute("aria-pressed", String(off)); sb.dataset.tip = off ? "左の一覧を出す（¥）" : "左の一覧をしまう（¥）"; localStorage.setItem(SIDE_KEY, off ? "1" : ""); if (off) closePop(); }
+$("#side-btn").onclick = () => setSide(!document.body.classList.contains("side-off"));
+$("#side-close").onclick = () => { setSide(true); $("#side-btn").focus(); };
 $("#side-open").onclick = () => { setSide(false); $("#side-close").focus(); };
 setSide(localStorage.getItem(SIDE_KEY) === "1");
 // ---- 見た目と色 ----

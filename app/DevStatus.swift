@@ -1322,6 +1322,7 @@ final class MainController: NSWindowController, NSWindowDelegate, NSMenuItemVali
   @objc func showLauncher() { currentTab?.active?.launcher() }
   @objc func openTerminalAction() { openTerminal(beside: currentTab?.active) }
   @objc func openBrowser() { currentTab?.active?.openBrowser() }
+  @objc func toggleSide() { currentTab?.active?.web.evaluateJavaScript("typeof setSide === 'function' && setSide(!document.body.classList.contains('side-off'))") }
   @objc func openGuide() { currentTab?.active?.web.evaluateJavaScript("typeof openGuide === 'function' && openGuide()") }
   @objc func openPalette() { currentTab?.active?.web.evaluateJavaScript("document.getElementById('cmdk-open')?.click()") }
   @objc func selectTabMenu(_ sender: NSMenuItem) { selectTab(sender.tag) }
@@ -1449,6 +1450,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let view = NSMenu(title: localized("表示", "View"))
     item(view, localized("読み直す", "Reload"), #selector(MainController.reloadPane), "r", target: m)
     item(view, localized("なんでも探す", "Search Everything"), #selector(MainController.openPalette), "k", target: m)
+    item(view, localized("左の一覧をしまう・出す", "Toggle Sidebar"), #selector(MainController.toggleSide), "s", [.command, .control], target: m)
     view.addItem(.separator())
     item(view, localized("次の面", "Next Pane"), #selector(MainController.nextPane), "]", target: m)
     item(view, localized("前の面", "Previous Pane"), #selector(MainController.prevPane), "[", target: m)
