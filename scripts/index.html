@@ -46,6 +46,9 @@
   --sans:"SF Mono",Menlo,"Hiragino Sans","Hiragino Kaku Gothic ProN",monospace !important;
 }
 :root[data-skin="pane"], :root[data-skin="pane"] body { background:transparent !important; }
+/* アプリの中でも「背景」で選んだ色を、面の色に薄く重ねる */
+:root[data-skin="pane"][data-bg] body { background:color-mix(in srgb, var(--tint) 15%, transparent) !important; }
+:root[data-skin="pane"][data-bg] { --glass:color-mix(in srgb, var(--tint) 13%, rgba(18,22,34,.92)) !important; --glass2:color-mix(in srgb, var(--tint) 10%, rgba(24,28,40,.95)) !important; }
 :root[data-skin="pane"] body { font-size:12.5px; letter-spacing:0; }
 /* アプリの中では、プロジェクトはタブで切り替えるので、左上の名前と切り替えは出さない */
 :root[data-skin="pane"] .side-top { display:none; }
@@ -1307,7 +1310,7 @@ function themeUi() {
   const m = themeMode(), a = (PREFS.accent || "").toLowerCase(), known = COLORS.find(c => c[1] === a);
   const bg = (PREFS.bg || "").toLowerCase(), bgCustom = /^#[0-9a-f]{6}$/.test(bg);
   const html = `<div class="pop-h">見た目</div>
-  <div class="seg3 theme-mode">${[["light", "ライト"], ["dark", "ダーク"], ["system", "Mac と同じ"]].map(([k, n]) => `<button type="button" data-m="${k}" aria-pressed="${k === m}">${n}</button>`).join("")}</div>
+  ${document.documentElement.dataset.skin ? '<p class="theme-note">アプリの中では、いつも暗い色で出します。ライトにするのはブラウザで開いたときだけです。</p>' : `<div class="seg3 theme-mode">${[["light", "ライト"], ["dark", "ダーク"], ["system", "Mac と同じ"]].map(([k, n]) => `<button type="button" data-m="${k}" aria-pressed="${k === m}">${n}</button>`).join("")}</div>`}
   <div class="pop-h">色<small>選んでいる所や印の色</small></div>
   <div class="swatches">${COLORS.map(([n, c]) => `<button type="button" style="--c:${c}" data-c="${c}" title="${n}" aria-label="${n}" aria-pressed="${c === a}"></button>`).join("")}<button type="button" class="custom" title="好きな色を選ぶ" aria-label="好きな色を選ぶ" aria-pressed="${!!a && !known}" style="--c:${a || "#888"}"><input type="color" class="accent-pick" value="${a || "#ef4f4f"}"></button></div>
   <p class="theme-note"><span>${!a ? "いまは、はじめの色です。" : known ? `いまは「${known[0]}」です。` : `いまは ${a} です。`}</span>${a ? '　<button type="button" class="accent-reset">はじめの色に戻す</button>' : ""}</p>
