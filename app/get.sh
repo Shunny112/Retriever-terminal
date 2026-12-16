@@ -3,7 +3,7 @@
 # App Store を通さずに入れる方法。使い方（ターミナルで1行）:
 #   curl -fsSL https://raw.githubusercontent.com/Shunny112/chacking-real-tool/main/app/get.sh | sh
 # このパソコンで組み立てるので、「開発元を確認できない」の警告は出ない。
-# 要るもの: Xcode か Command Line Tools（無ければ xcode-select --install で入る）、Node.js 18 以上
+# 要るもの: Xcode か Command Line Tools（無ければ xcode-select --install で入る）、Node.js 20 以上
 set -e
 REPO="${RETRIEVER_REPO:-Shunny112/chacking-real-tool}"
 command -v swiftc >/dev/null 2>&1 || {

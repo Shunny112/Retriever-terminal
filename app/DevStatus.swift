@@ -62,7 +62,7 @@ enum Backend {
 
   static func needNode() throws {
     if (try? shell("command -v node", [])) == nil {
-      throw Failure("Node.js が入っていません。", "このアプリは Node.js（18 以上）を使います。https://nodejs.org/ から入れるか、Homebrew で brew install node を実行してから、もう一度開いてください。")
+      throw Failure("Node.js が入っていません。", "このアプリは Node.js（20 以上）を使います。https://nodejs.org/ から入れるか、Homebrew で brew install node を実行してから、もう一度開いてください。")
     }
   }
 
