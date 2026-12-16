@@ -536,6 +536,7 @@ function cleanPrefs(src, base = {}) {
   if (src.notify && typeof src.notify === "object") { p.notify = { ...(p.notify || {}) }; for (const k of NOTE_KINDS) if (typeof src.notify[k] === "boolean") p.notify[k] = src.notify[k]; }
   if (TERM_APPS.some(a => a[0] === src.terminal)) p.terminal = src.terminal;
   if (["", "mono", "sans", "maru", "mincho"].includes(src.font)) p.font = src.font;
+  if (["", "s", "l", "xl"].includes(src.size)) p.size = src.size;
   return p;
 }
 // ターミナルで開く（Mac）。決まった一覧のうち、このパソコンに入っているアプリで、このプロジェクトのフォルダを開く。
@@ -546,6 +547,10 @@ function termApps() {
   const dirs = ["/Applications", path.join(os.homedir(), "Applications"), "/System/Applications/Utilities", "/Applications/Utilities"];
   return TERM_APPS.map(([id, name, app]) => { const p = dirs.map(d => path.join(d, app)).find(f => fs.existsSync(f)); return p ? { id, name, path: p } : null; }).filter(Boolean);
 }
+// 好み（prefs.json）は、どのプロジェクトのサーバーからも書き換わる。ほかのサーバーやアプリの設定の窓が書いたときも、
+// 開いている画面に知らせて、文字・色・大きさをその場で当て直してもらう。
+let prefsSeen = "";
+setInterval(() => { let t = ""; try { t = fs.readFileSync(PREFS, "utf8"); } catch {} if (t !== prefsSeen) { const first = !prefsSeen; prefsSeen = t; if (!first) send("prefs", readPrefs()); } }, 1500);
 function readPrefs() { try { return cleanPrefs(JSON.parse(fs.readFileSync(PREFS, "utf8"))); } catch { return {}; } }
 function savePrefs(patch) {
   const p = cleanPrefs({ ...patch, welcomedAt: undefined }, readPrefs());
@@ -709,7 +714,7 @@ const server = http.createServer(async (req, res) => {
     const json = (code, obj) => { res.writeHead(code, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(obj)); };
     if (!sameSite(req)) return json(403, { error: "forbidden" });
     let body; try { body = JSON.parse(await readBody(req, 4096)); } catch { return json(400, { error: "bad body" }); }
-    try { return json(200, savePrefs(body || {})); } catch (e) { return json(500, { error: e.message }); }
+    try { const p = savePrefs(body || {}); send("prefs", p); return json(200, p); } catch (e) { return json(500, { error: e.message }); }
   }
   if (u.pathname === "/memo" || u.pathname.startsWith("/memo/")) { if ((await memoRoute(req, res, u)) !== false) return; }
   if (u.pathname === "/") { return sendBody(req, res, 200, { "content-type": TYPES[".html"], "cache-control": "no-store" }, page.replace("/*CONFIG*/{}", pageConfig()).replace("/*PREFS*/{}", () => JSON.stringify(readPrefs()).replace(/</g, "\\u003c"))); }

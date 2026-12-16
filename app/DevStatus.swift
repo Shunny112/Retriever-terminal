@@ -626,7 +626,7 @@ final class SettingsController: NSWindowController, NSWindowDelegate, NSTextFiel
     header(localized("サイト", "Dashboard"))
     let ok = main?.sitePane() != nil
     let b = ActionButton(localized("サイトで開く…", "Open in Dashboard…")) { [weak self] in self?.runInSite("typeof openTheme === 'function' && openTheme()") }; b.isEnabled = ok
-    group([row(localized("色と背景", "Colors and background"), localized("サイトのアクセントの色と背景の色合い。すべてのプロジェクトで共通です", "Accent color and background tint of the dashboard. Shared by all projects"), b), row(localized("文字の種類", "Typeface"), localized("サイトの文字。すべてのプロジェクトで共通です", "Typeface of the dashboard. Shared by all projects"), fontPopup())])
+    group([row(localized("色と背景", "Colors and background"), localized("サイトのアクセントの色と背景の色合い。すべてのプロジェクトで共通です", "Accent color and background tint of the dashboard. Shared by all projects"), b), row(localized("文字の種類", "Typeface"), localized("サイトの文字。すべてのプロジェクトで共通です", "Typeface of the dashboard. Shared by all projects"), fontPopup()), row(localized("文字の大きさ", "Text size"), localized("サイトの文字と画面の大きさ。すべてのプロジェクトで共通です", "Size of the dashboard text and layout. Shared by all projects"), sizePopup())])
     if !ok { note(localized("色と背景は、サイトの面がないので開けません。プロジェクトのサイトを開いてから選んでください。", "Colors need an open dashboard. Open a project dashboard first.")) }
   }
   // サイトの文字の種類（prefs.json の font）。開いているサイトの面には、その場で当てる。
@@ -641,10 +641,32 @@ final class SettingsController: NSWindowController, NSWindowDelegate, NSTextFiel
     return pop
   }
   @objc func siteFontChanged(_ p: NSPopUpButton) {
-    let v = SettingsController.fonts[max(0, p.indexOfSelectedItem)].0
-    let panes = main?.sitePanes() ?? []
-    if panes.isEmpty { LocalAPI.call("/prefs", post: ["font": v]) { _ in } }
-    for pane in panes { pane.web.evaluateJavaScript("typeof setFont === 'function' && setFont('\(v)')") }
+    sitePref("font", SettingsController.fonts[max(0, p.indexOfSelectedItem)].0)
+  }
+  // サイトの文字と画面の大きさ（prefs.json の size）
+  static var sizes: [(String, String)] { [("s", localized("小", "Small")), ("", localized("標準", "Default")), ("l", localized("大", "Large")), ("xl", localized("特大", "Extra large"))] }
+  func sizePopup() -> NSPopUpButton {
+    let pop = NSPopUpButton(); pop.controlSize = .large
+    pop.addItems(withTitles: SettingsController.sizes.map { $0.1 })
+    let cur = LocalAPI.prefs()["size"] as? String ?? ""
+    pop.selectItem(at: SettingsController.sizes.firstIndex { $0.0 == cur } ?? 1)
+    pop.target = self; pop.action = #selector(siteSizeChanged(_:))
+    pop.isEnabled = main?.sitePane() != nil || LocalAPI.base() != nil
+    return pop
+  }
+  @objc func siteSizeChanged(_ p: NSPopUpButton) {
+    sitePref("size", SettingsController.sizes[max(0, p.indexOfSelectedItem)].0)
+  }
+  // サイトの好みを変える。サーバーに保存し（ほかのサーバーと開いている画面には、サーバーから知らせが届く）、
+  // 開いているサイトの面にもその場で当てる（古い画面でも効くように、知らせを待たない）。
+  func sitePref(_ key: String, _ v: String) {
+    LocalAPI.call("/prefs", post: [key: v]) { _ in }
+    let js = "typeof applyPrefs === 'function' ? applyPrefs({\(key): '\(v)'}) : location.reload()"
+    let zoom: [String: Double] = ["s": 0.9, "l": 1.12, "xl": 1.25]
+    for pane in main?.sitePanes() ?? [] {
+      pane.web.evaluateJavaScript(js)
+      if key == "size" { pane.web.pageZoom = CGFloat(zoom[v] ?? 1) }
+    }
   }
 
   // ---- ヘルプ ----
@@ -972,7 +994,7 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHan
   // プロジェクトの一覧（新しいタブ・新しい面で出す）。文字で絞り込み、↑↓ と Enter で開く。
   func launcher() {
     stopShell()
-    project = nil; baseURL = nil; setTitle(localized("新しいタブ", "New Tab"))
+    project = nil; baseURL = nil; web.pageZoom = 1; setTitle(localized("新しいタブ", "New Tab"))
     let list = Backend.projects()
     let rows = list.enumerated().map { i, p in
       "<li data-i=\"\(i)\" data-k=\"\(Backend.esc((p.title + " " + p.root).lowercased()))\"><a href=\"retriever://open?root=\(p.root.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")\"><b>\(Backend.esc(p.title))</b><span>\(Backend.esc(p.root.replacingOccurrences(of: Backend.home.path, with: "~")))</span><i class=\"\(p.running ? "on" : "")\">\(p.running ? "● 動いている" : "○ 止まっている")</i></a></li>"
@@ -1112,6 +1134,8 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHan
       // そのプロジェクトの Retriever のサーバー（server.json のポート）の画面からだけ受け付ける。手元で動いているほかのサイトからは開かない。
       guard !isTerm, let u = url, u.scheme == "http", Pane.isLocal(u), Pane.isDashboard(u, project: project) else { return }
       if t == "terminal" { owner?.openTerminal(beside: self) }
+      // 文字の大きさ（サイトの好み）。面ごと拡大・縮小する（ページの中で拡大すると、浮かぶ窓の位置がずれるため）
+      if t == "zoom", let z = (body["z"] as? NSNumber)?.doubleValue { web.pageZoom = CGFloat(min(1.5, max(0.75, z))) }
       if t == "language", let code = body["language"] as? String { owner?.setLanguage(code) }
     }
   }
