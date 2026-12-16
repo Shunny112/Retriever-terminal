@@ -386,29 +386,30 @@ final class SettingsController: NSWindowController, NSWindowDelegate, NSTextFiel
   weak var main: MainController?
   struct Section { let key: String; let title: String; let icon: () -> SettingsIcon; let words: String }
   static let white = NSColor.white
-  static let sections: [[Section]] = [
-    [Section(key: "general", title: "一般", icon: { SettingsIcon(.symbol("gearshape.fill", white), Palette.c(152, 154, 164), Palette.c(96, 98, 110)) }, words: "版 バージョン 更新 自動 dock ドック"),
-     Section(key: "projects", title: "プロジェクト", icon: { SettingsIcon(.symbol("folder.fill", white), Palette.c(104, 178, 255), Palette.c(34, 108, 232)) }, words: "フォルダ サイト 開く 追加 サーバー")],
-    [Section(key: "look", title: "見た目", icon: { SettingsIcon(.color("paintpalette.fill"), Palette.c(255, 255, 255), Palette.c(214, 216, 228)) }, words: "透かす 色 テーマ 背景 ダーク 文字 フォント 書体 明朝 ゴシック")],
-    [Section(key: "terminal", title: "ターミナル", icon: { SettingsIcon(.text(">_", Palette.c(96, 232, 128)), Palette.c(62, 66, 76), Palette.c(16, 18, 22)) }, words: "シェル 文字 大きさ フォント option meta"),
-     Section(key: "keys", title: "ショートカット", icon: { SettingsIcon(.symbol("command", white), Palette.c(146, 148, 158), Palette.c(84, 86, 98)) }, words: "キー ⌘ コマンド"),
-     Section(key: "notify", title: "お知らせ", icon: { SettingsIcon(.symbol("bell.fill", white), Palette.c(255, 128, 96), Palette.c(232, 48, 64)) }, words: "通知 知らせ ai pr 本番")],
-    [Section(key: "help", title: "ヘルプ", icon: { SettingsIcon(.symbol("questionmark", white), Palette.c(84, 214, 184), Palette.c(20, 142, 122)) }, words: "使い方 ガイド 説明")],
-  ]
+  static var sections: [[Section]] { [
+    [Section(key: "general", title: localized("一般", "General"), icon: { SettingsIcon(.symbol("gearshape.fill", white), Palette.c(152, 154, 164), Palette.c(96, 98, 110)) }, words: "版 バージョン 更新 自動 dock ドック general version update language 言語"),
+     Section(key: "projects", title: localized("プロジェクト", "Projects"), icon: { SettingsIcon(.symbol("folder.fill", white), Palette.c(104, 178, 255), Palette.c(34, 108, 232)) }, words: "フォルダ サイト 開く 追加 サーバー projects folder open add server")],
+    [Section(key: "look", title: localized("見た目", "Appearance"), icon: { SettingsIcon(.color("paintpalette.fill"), Palette.c(255, 255, 255), Palette.c(214, 216, 228)) }, words: "透かす 色 テーマ 背景 ダーク 文字 フォント 書体 明朝 ゴシック appearance color theme font blur")],
+    [Section(key: "terminal", title: localized("ターミナル", "Terminal"), icon: { SettingsIcon(.text(">_", Palette.c(96, 232, 128)), Palette.c(62, 66, 76), Palette.c(16, 18, 22)) }, words: "シェル 文字 大きさ フォント option meta terminal shell font size"),
+     Section(key: "keys", title: localized("ショートカット", "Shortcuts"), icon: { SettingsIcon(.symbol("command", white), Palette.c(146, 148, 158), Palette.c(84, 86, 98)) }, words: "キー ⌘ コマンド shortcuts keys command"),
+     Section(key: "notify", title: localized("お知らせ", "Notifications"), icon: { SettingsIcon(.symbol("bell.fill", white), Palette.c(255, 128, 96), Palette.c(232, 48, 64)) }, words: "通知 知らせ ai pr 本番 notifications alerts")],
+    [Section(key: "help", title: localized("ヘルプ", "Help"), icon: { SettingsIcon(.symbol("questionmark", white), Palette.c(84, 214, 184), Palette.c(20, 142, 122)) }, words: "使い方 ガイド 説明 help guide")],
+  ] }
   var rows: [SidebarRow] = []
   var serverRow: SidebarRow!
   let search = NSTextField()
   let titleLabel = NSTextField(labelWithString: "")
   let content = NSStackView()
   let scroll = NSScrollView()
-  let back = IconButton("chevron.left", "戻る", size: 14, box: 34, target: nil, action: #selector(SettingsController.goBack))
-  let fwd = IconButton("chevron.right", "進む", size: 14, box: 34, target: nil, action: #selector(SettingsController.goFwd))
+  let back = IconButton("chevron.left", localized("戻る", "Back"), size: 14, box: 34, target: nil, action: #selector(SettingsController.goBack))
+  let fwd = IconButton("chevron.right", localized("進む", "Forward"), size: 14, box: 34, target: nil, action: #selector(SettingsController.goFwd))
   var history: [String] = [], pos = -1
   var current = "general"
+  var builtLanguage = AppLanguage.code
 
   convenience init(main: MainController) {
     let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 880, height: 640), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
-    w.title = "設定"; w.titleVisibility = .hidden; w.titlebarAppearsTransparent = true
+    w.title = localized("設定", "Settings"); w.titleVisibility = .hidden; w.titlebarAppearsTransparent = true
     w.appearance = NSAppearance(named: .darkAqua); w.isReleasedWhenClosed = false
     w.minSize = NSSize(width: 760, height: 480); w.isMovableByWindowBackground = true
     w.backgroundColor = Palette.c(29, 26, 38)   // 少し紫がかった暗い色
@@ -421,15 +422,16 @@ final class SettingsController: NSWindowController, NSWindowDelegate, NSTextFiel
 
   func build() {
     guard let w = window else { return }
+    rows = []; builtLanguage = AppLanguage.code
     let root = NSView(); w.contentView = root
     // 左：検索とサーバーと項目
     let side = NSView(); side.wantsLayer = true; side.layer?.backgroundColor = Palette.c(25, 22, 33).cgColor
     let line = NSView(); line.wantsLayer = true; line.layer?.backgroundColor = NSColor(white: 1, alpha: 0.09).cgColor
     // 検索欄は、ふちのない欄を、少し明るい丸い帯の中に置く
-    search.placeholderString = "設定を探す"; search.font = .systemFont(ofSize: 13.5); search.delegate = self
+    search.placeholderString = localized("設定を探す", "Search settings"); search.font = .systemFont(ofSize: 13.5); search.delegate = self
     search.focusRingType = .none; search.isBordered = false; search.drawsBackground = false; search.isBezeled = false
     search.textColor = Palette.text; search.cell?.usesSingleLineMode = true; search.cell?.wraps = false; search.cell?.isScrollable = true
-    search.placeholderAttributedString = NSAttributedString(string: "設定を探す", attributes: [.foregroundColor: Palette.faint, .font: NSFont.systemFont(ofSize: 13.5)])
+    search.placeholderAttributedString = NSAttributedString(string: localized("設定を探す", "Search settings"), attributes: [.foregroundColor: Palette.faint, .font: NSFont.systemFont(ofSize: 13.5)])
     let glass = NSImageView(image: NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)!.withSymbolConfiguration(.init(pointSize: 13, weight: .medium))!)
     glass.contentTintColor = Palette.faint
     let searchPill = NSView(); searchPill.wantsLayer = true; searchPill.layer?.backgroundColor = NSColor(white: 1, alpha: 0.07).cgColor
@@ -440,7 +442,7 @@ final class SettingsController: NSWindowController, NSWindowDelegate, NSTextFiel
       v.wantsLayer = true; v.layer?.cornerRadius = 17; v.layer?.masksToBounds = true
       v.layer?.borderWidth = 0.5; v.layer?.borderColor = NSColor(white: 1, alpha: 0.15).cgColor
       v.widthAnchor.constraint(equalToConstant: 34).isActive = true; v.heightAnchor.constraint(equalToConstant: 34).isActive = true; return v
-    }(), words: "", subtitle: "確かめています")
+    }(), words: "", subtitle: localized("確かめています", "Checking"))
     serverRow.onClick = { [weak self] in self?.show("projects") }
     let list = NSStackView(); list.orientation = .vertical; list.alignment = .leading; list.spacing = 2
     list.addArrangedSubview(serverRow); list.setCustomSpacing(14, after: serverRow)
@@ -525,7 +527,7 @@ final class SettingsController: NSWindowController, NSWindowDelegate, NSTextFiel
     add(box)
   }
   func kbd(_ s: String) -> NSTextField { let l = text(s, 13, Palette.sub, weight: .medium); l.font = .monospacedSystemFont(ofSize: 13, weight: .medium); return l }
-  func noServer() { note("動いているサーバーがありません。プロジェクトのサイトを開いてから、もう一度開いてください。") }
+  func noServer() { note(localized("動いているサーバーがありません。プロジェクトのサイトを開いてから、もう一度開いてください。", "No server is running. Open a project dashboard, then come back here.")) }
 
   // ---- 項目を出す ----
   func show(_ key: String, record: Bool = true) {
@@ -552,8 +554,11 @@ final class SettingsController: NSWindowController, NSWindowDelegate, NSTextFiel
   @objc func goBack() { if pos > 0 { pos -= 1; show(history[pos], record: false) } }
   @objc func goFwd() { if pos < history.count - 1 { pos += 1; show(history[pos], record: false) } }
   func refresh() {
+    // 言語を変えたら、窓の中身を作り直す（項目の名前も変わるため）
+    if builtLanguage != AppLanguage.code { build(); search.stringValue = "" }
+    window?.title = localized("設定", "Settings")
     let n = Backend.projects().filter { $0.running }.count
-    serverRow.sub.stringValue = n > 0 ? "動いているサーバー \(n) 個" : "サーバーは止まっています"
+    serverRow.sub.stringValue = n > 0 ? localized("動いているサーバー \(n) 個", "\(n) servers running") : localized("サーバーは止まっています", "Servers are stopped")
     show(current, record: false)
   }
   func windowDidBecomeKey(_ notification: Notification) { refresh() }
@@ -562,7 +567,7 @@ final class SettingsController: NSWindowController, NSWindowDelegate, NSTextFiel
   func controlTextDidChange(_ obj: Notification) {
     let q = search.stringValue.trimmingCharacters(in: .whitespaces).lowercased()
     for r in rows { r.isHidden = !q.isEmpty && !r.words.contains(q) }
-    serverRow.isHidden = !q.isEmpty && !"サーバー server".contains(q)
+    serverRow.isHidden = !q.isEmpty && !"サーバー server retriever".contains(q)
   }
   func control(_ control: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
     if sel == #selector(NSResponder.insertNewline(_:)), let r = rows.first(where: { !$0.isHidden }) { show(r.key); return true }
@@ -572,56 +577,60 @@ final class SettingsController: NSWindowController, NSWindowDelegate, NSTextFiel
   // ---- 一般 ----
   func general() {
     let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
-    let status = text("確かめています…", 12.5, Palette.sub)
+    let status = text(localized("確かめています…", "Checking…"), 12.5, Palette.sub)
     let icon = NSImageView(image: appIcon(40)); icon.translatesAutoresizingMaskIntoConstraints = false
     icon.widthAnchor.constraint(equalToConstant: 40).isActive = true; icon.heightAnchor.constraint(equalToConstant: 40).isActive = true
-    let check = ActionButton("今すぐ確かめる") {}
+    let check = ActionButton(localized("今すぐ確かめる", "Check Now")) {}
     let top = row("Retriever \(ver)", nil, check, icon: icon)
     if let texts = (top.subviews.first as? NSStackView)?.arrangedSubviews.last as? NSStackView { texts.addArrangedSubview(status) }
     let prefs = LocalAPI.prefs()
     let auto = ActionSwitch(prefs["autoUpdate"] as? Bool ?? true) { on in LocalAPI.call("/prefs", post: ["autoUpdate": on]) { _ in } }
-    group([top, row("自動で新しい版にする", "起動して1分後と6時間ごとに、GitHub のリリースを確かめて入れ直します", auto)])
+    group([top, row(localized("自動で新しい版にする", "Update automatically"), localized("起動して1分後と6時間ごとに、GitHub のリリースを確かめて入れ直します", "Checks GitHub releases one minute after launch and every 6 hours, then reinstalls"), auto)])
     func paint(_ j: [String: Any]?) {
-      guard let j = j else { status.stringValue = "サーバーが動いていないので確かめられません"; check.isEnabled = false; auto.isEnabled = false; return }
+      guard let j = j else { status.stringValue = localized("サーバーが動いていないので確かめられません", "Cannot check because no server is running"); check.isEnabled = false; auto.isEnabled = false; return }
       let cur = j["current"] as? String ?? "", lat = j["latest"] as? String ?? "", err = j["error"] as? String ?? ""
-      status.stringValue = (j["busy"] as? Bool == true) ? "確かめています…" : !err.isEmpty ? err : lat.isEmpty ? "スキル v\(cur)" : cur == lat ? "スキル v\(cur) は最新です" : "スキル v\(cur)（最新は v\(lat)）"
+      status.stringValue = (j["busy"] as? Bool == true) ? localized("確かめています…", "Checking…") : !err.isEmpty ? err : lat.isEmpty ? localized("スキル v\(cur)", "Skill v\(cur)") : cur == lat ? localized("スキル v\(cur) は最新です", "Skill v\(cur) is up to date") : localized("スキル v\(cur)（最新は v\(lat)）", "Skill v\(cur) (latest: v\(lat))")
       check.isEnabled = true
     }
-    check.run = { status.stringValue = "確かめています…"; LocalAPI.call("/update", post: [:]) { paint($0) } }
+    check.run = { status.stringValue = localized("確かめています…", "Checking…"); LocalAPI.call("/update", post: [:]) { paint($0) } }
     LocalAPI.call("/update") { paint($0) }
+    header(localized("言語", "Language"))
+    let lang = NSPopUpButton(); lang.controlSize = .large; lang.addItems(withTitles: ["日本語", "English"])
+    lang.selectItem(at: AppLanguage.code == "en" ? 1 : 0); lang.target = self; lang.action = #selector(languageChanged(_:))
+    group([row(localized("表示の言語", "Display language"), localized("アプリとサイトの表示に使う言葉。資料やメモの中身は元のままです", "Used for the app and dashboards. Documents and notes stay as written"), lang)])
     header("Dock")
-    group([row("Dock に置く", "アプリを閉じたあとも、Dock から開けるようにします", ActionButton("Dock に追加") { (NSApp.delegate as? AppDelegate)?.pinToDockMenu() })])
+    group([row(localized("Dock に置く", "Keep in Dock"), localized("アプリを閉じたあとも、Dock から開けるようにします", "Lets you open Retriever from the Dock after quitting"), ActionButton(localized("Dock に追加", "Add to Dock")) { (NSApp.delegate as? AppDelegate)?.pinToDockMenu() })])
   }
 
   // ---- プロジェクト ----
   func projects() {
     let list = Backend.projects()
     let n = list.filter { $0.running }.count
-    note(n > 0 ? "\(list.count) 件のうち \(n) 件のサーバーが動いています。止まっているものは、開くとその場で起動します。" : "一度起動したプロジェクトの一覧です。開くとその場で起動します。")
-    if list.isEmpty { group([row("まだプロジェクトがありません", "下の「フォルダを選んで開く」から足してください")]) }
+    note(n > 0 ? localized("\(list.count) 件のうち \(n) 件のサーバーが動いています。止まっているものは、開くとその場で起動します。", "\(n) of \(list.count) servers are running. Stopped ones start when you open them.") : localized("一度起動したプロジェクトの一覧です。開くとその場で起動します。", "Projects you have started before. Opening one starts its server."))
+    if list.isEmpty { group([row(localized("まだプロジェクトがありません", "No projects yet"), localized("下の「フォルダを選んで開く」から足してください", "Add one with “Open a Folder” below"))]) }
     else {
       group(list.map { p in
-        let dot = text(p.running ? "● 動いている" : "○ 止まっている", 12, p.running ? Palette.c(72, 195, 105) : Palette.faint)
-        let open = ActionButton("開く") { [weak self] in self?.main?.openProjectInNewTab(p.root); self?.window?.close() }
+        let dot = text(p.running ? localized("● 動いている", "● Running") : localized("○ 止まっている", "○ Stopped"), 12, p.running ? Palette.c(72, 195, 105) : Palette.faint)
+        let open = ActionButton(localized("開く", "Open")) { [weak self] in self?.main?.openProjectInNewTab(p.root); self?.window?.close() }
         let acc = NSStackView(views: [dot, open]); acc.spacing = 14; acc.alignment = .centerY
         return row(p.title, p.root.replacingOccurrences(of: Backend.home.path, with: "~"), acc)
       })
     }
-    header("追加")
-    group([row("フォルダを選んで開く", "git を使っていないフォルダも開けます", ActionButton("選ぶ…") { [weak self] in self?.window?.close(); self?.main?.openFolderInNewTab() })])
+    header(localized("追加", "Add"))
+    group([row(localized("フォルダを選んで開く", "Open a Folder"), localized("git を使っていないフォルダも開けます", "Folders without git work too"), ActionButton(localized("選ぶ…", "Choose…")) { [weak self] in self?.window?.close(); self?.main?.openFolderInNewTab() })])
   }
 
   // ---- 見た目 ----
   func look() {
-    group([row("窓を透かす", "後ろの壁紙をぼかして見せます。少し重くなります", ActionSwitch(Palette.translucent) { [weak self] on in self?.main?.setTranslucent(on) })])
-    header("サイト")
+    group([row(localized("窓を透かす", "Translucent window"), localized("後ろの壁紙をぼかして見せます。少し重くなります", "Blurs the wallpaper behind the window. Slightly slower"), ActionSwitch(Palette.translucent) { [weak self] on in self?.main?.setTranslucent(on) })])
+    header(localized("サイト", "Dashboard"))
     let ok = main?.sitePane() != nil
-    let b = ActionButton("サイトで開く…") { [weak self] in self?.runInSite("typeof openTheme === 'function' && openTheme()") }; b.isEnabled = ok
-    group([row("色と背景", "サイトのアクセントの色と背景の色合い。すべてのプロジェクトで共通です", b), row("文字の種類", "サイトの文字。すべてのプロジェクトで共通です", fontPopup())])
-    if !ok { note("色と背景は、サイトの面がないので開けません。プロジェクトのサイトを開いてから選んでください。") }
+    let b = ActionButton(localized("サイトで開く…", "Open in Dashboard…")) { [weak self] in self?.runInSite("typeof openTheme === 'function' && openTheme()") }; b.isEnabled = ok
+    group([row(localized("色と背景", "Colors and background"), localized("サイトのアクセントの色と背景の色合い。すべてのプロジェクトで共通です", "Accent color and background tint of the dashboard. Shared by all projects"), b), row(localized("文字の種類", "Typeface"), localized("サイトの文字。すべてのプロジェクトで共通です", "Typeface of the dashboard. Shared by all projects"), fontPopup())])
+    if !ok { note(localized("色と背景は、サイトの面がないので開けません。プロジェクトのサイトを開いてから選んでください。", "Colors need an open dashboard. Open a project dashboard first.")) }
   }
   // サイトの文字の種類（prefs.json の font）。開いているサイトの面には、その場で当てる。
-  static let fonts: [(String, String)] = [("", "標準"), ("mono", "等幅"), ("sans", "ゴシック"), ("maru", "丸ゴシック"), ("mincho", "明朝")]
+  static var fonts: [(String, String)] { [("", localized("標準", "Default")), ("mono", localized("等幅", "Monospace")), ("sans", localized("ゴシック", "Sans-serif")), ("maru", localized("丸ゴシック", "Rounded")), ("mincho", localized("明朝", "Serif"))] }
   func fontPopup() -> NSPopUpButton {
     let pop = NSPopUpButton(); pop.controlSize = .large
     pop.addItems(withTitles: SettingsController.fonts.map { $0.1 })
@@ -641,36 +650,37 @@ final class SettingsController: NSWindowController, NSWindowDelegate, NSTextFiel
   // ---- ヘルプ ----
   func help() {
     let ok = main?.sitePane() != nil
-    let b = ActionButton("使い方を開く") { [weak self] in self?.runInSite("typeof openGuide === 'function' && openGuide()") }; b.isEnabled = ok
-    group([row("使い方", "画面の見方と、よく使う操作の説明を、サイトの中で開きます", b)])
-    if !ok { note("サイトの面がないので開けません。プロジェクトのサイトを開いてから選んでください。") }
+    let b = ActionButton(localized("使い方を開く", "Open Guide")) { [weak self] in self?.runInSite("typeof openGuide === 'function' && openGuide()") }; b.isEnabled = ok
+    group([row(localized("使い方", "Guide"), localized("画面の見方と、よく使う操作の説明を、サイトの中で開きます", "Opens the guide to the screens and common actions in the dashboard"), b)])
+    if !ok { note(localized("サイトの面がないので開けません。プロジェクトのサイトを開いてから選んでください。", "Needs an open dashboard. Open a project dashboard first.")) }
   }
 
   // ---- ターミナル ----
   func terminal() {
     let pop = NSPopUpButton(); pop.controlSize = .large
-    pop.addItems(withTitles: TermPrefs.sizes.map { $0 == 12.5 ? "12.5（標準）" : String(format: "%g", $0) })
+    pop.addItems(withTitles: TermPrefs.sizes.map { $0 == 12.5 ? localized("12.5（標準）", "12.5 (Default)") : String(format: "%g", $0) })
     pop.selectItem(at: TermPrefs.sizes.firstIndex(of: TermPrefs.fontSize) ?? 2)
     pop.target = self; pop.action = #selector(fontChanged(_:))
     group([
-      row("文字の大きさ", nil, pop),
-      row("Option キーを Meta キーとして使う", "シェルで ⌥B・⌥F（単語ごとに動く）などを使うときにオンにします", ActionSwitch(TermPrefs.optionMeta) { [weak self] on in UserDefaults.standard.set(on, forKey: "termOptionMeta"); self?.main?.applyTermPrefs() }),
+      row(localized("文字の大きさ", "Font size"), nil, pop),
+      row(localized("Option キーを Meta キーとして使う", "Use Option as Meta key"), localized("シェルで ⌥B・⌥F（単語ごとに動く）などを使うときにオンにします", "Turn on to use ⌥B, ⌥F (word movement) and similar in the shell"), ActionSwitch(TermPrefs.optionMeta) { [weak self] on in UserDefaults.standard.set(on, forKey: "termOptionMeta"); self?.main?.applyTermPrefs() }),
     ])
-    header("開き方")
+    header(localized("開き方", "Opening"))
     group([
-      row("選んでいる面の右に開く", nil, kbd("⌘J")),
-      row("シェル", "いつも使っているログインシェルを、そのプロジェクトのフォルダで動かします", kbd(Shell.loginShell())),
+      row(localized("選んでいる面の右に開く", "Open to the right of the current pane"), nil, kbd("⌘J")),
+      row(localized("シェル", "Shell"), localized("いつも使っているログインシェルを、そのプロジェクトのフォルダで動かします", "Runs your login shell in the project folder"), kbd(Shell.loginShell())),
     ])
   }
+  @objc func languageChanged(_ p: NSPopUpButton) { main?.setLanguage(p.indexOfSelectedItem == 1 ? "en" : "ja") }
   @objc func fontChanged(_ p: NSPopUpButton) {
     UserDefaults.standard.set(TermPrefs.sizes[max(0, p.indexOfSelectedItem)], forKey: "termFontSize"); main?.applyTermPrefs()
   }
 
   // ---- ショートカット ----
   func keys() {
-    let k: [(String, String)] = [("新しいタブ", "⌘T"), ("ターミナルを右に開く", "⌘J"), ("右に分ける ／ 下に分ける", "⌘D ／ ⇧⌘D"), ("次の面 ／ 前の面", "⌘] ／ ⌘["),
-      ("面を広げる・戻す", "⇧⌘↩"), ("面を閉じる ／ タブを閉じる", "⌘W ／ ⇧⌘W"), ("タブを移る", "⌘1〜⌘9"), ("プロジェクトを選ぶ", "⌘P"),
-      ("フォルダを選んで開く", "⌘O"), ("ブラウザで開く", "⇧⌘O"), ("なんでも探す", "⌘K"), ("読み直す", "⌘R"), ("設定", "⌘,")]
+    let k: [(String, String)] = [(localized("新しいタブ", "New Tab"), "⌘T"), (localized("ターミナルを右に開く", "Open Terminal on the Right"), "⌘J"), (localized("右に分ける ／ 下に分ける", "Split Right / Split Down"), "⌘D ／ ⇧⌘D"), (localized("次の面 ／ 前の面", "Next / Previous Pane"), "⌘] ／ ⌘["),
+      (localized("面を広げる・戻す", "Zoom / Unzoom Pane"), "⇧⌘↩"), (localized("面を閉じる ／ タブを閉じる", "Close Pane / Close Tab"), "⌘W ／ ⇧⌘W"), (localized("タブを移る", "Switch Tabs"), "⌘1〜⌘9"), (localized("プロジェクトを選ぶ", "Choose Project"), "⌘P"),
+      (localized("フォルダを選んで開く", "Open a Folder"), "⌘O"), (localized("ブラウザで開く", "Open in Browser"), "⇧⌘O"), (localized("なんでも探す", "Search Everything"), "⌘K"), (localized("読み直す", "Reload"), "⌘R"), (localized("設定", "Settings"), "⌘,")]
     group(k.map { row($0.0, nil, kbd($0.1)) })
   }
 
@@ -678,19 +688,19 @@ final class SettingsController: NSWindowController, NSWindowDelegate, NSTextFiel
   func notify() {
     guard LocalAPI.base() != nil else { return noServer() }
     let n = LocalAPI.prefs()["notify"] as? [String: Any] ?? [:]
-    let kinds: [(String, String, String)] = [("ai", "AI の作業が終わったとき", "Claude Code・Codex が指示待ちになったとき"), ("sites", "本番が変わったとき", "応答しなくなった・戻った・版が変わった"),
-      ("github", "GitHub が動いたとき", "PR が出た・マージされた・既定のブランチが進んだ"), ("local", "手元が変わったとき", "新しいコミットができた・ブランチが変わった"), ("docs", "資料が直されたとき", "")]
+    let kinds: [(String, String, String)] = [("ai", localized("AI の作業が終わったとき", "When AI finishes"), localized("Claude Code・Codex が指示待ちになったとき", "When Claude Code or Codex waits for input")), ("sites", localized("本番が変わったとき", "When production changes"), localized("応答しなくなった・戻った・版が変わった", "Went down, came back, or changed version")),
+      ("github", localized("GitHub が動いたとき", "When GitHub changes"), localized("PR が出た・マージされた・既定のブランチが進んだ", "PR opened or merged, default branch moved")), ("local", localized("手元が変わったとき", "When local work changes"), localized("新しいコミットができた・ブランチが変わった", "New commit or branch switch")), ("docs", localized("資料が直されたとき", "When documents change"), "")]
     var subs: [ActionSwitch] = []
     let on = ActionSwitch(n["on"] as? Bool ?? false) { v in LocalAPI.call("/prefs", post: ["notify": ["on": v]]) { _ in }; subs.forEach { $0.isEnabled = v } }
-    group([row("お知らせを受け取る", "その画面を見ていないときに、Mac の通知センターに出します", on)])
-    header("知らせること")
+    group([row(localized("お知らせを受け取る", "Receive notifications"), localized("その画面を見ていないときに、Mac の通知センターに出します", "Shows them in Notification Center when you are not looking at the dashboard"), on)])
+    header(localized("知らせること", "Notify me about"))
     group(kinds.map { k in
       let s = ActionSwitch(n[k.0] as? Bool ?? (k.0 != "docs")) { v in LocalAPI.call("/prefs", post: ["notify": [k.0: v]]) { _ in } }
       s.isEnabled = on.state == .on; subs.append(s)
       return row(k.1, k.2, s)
     })
-    header("試す")
-    group([row("試しに1件出す", "出ないときは、システム設定 → 通知 →「スクリプトエディタ」の通知をオンにしてください", ActionButton("出す") { LocalAPI.call("/notify-test", post: [:]) { _ in } })])
+    header(localized("試す", "Test"))
+    group([row(localized("試しに1件出す", "Send a test notification"), localized("出ないときは、システム設定 → 通知 →「スクリプトエディタ」の通知をオンにしてください", "If nothing appears, turn on notifications for Script Editor in System Settings → Notifications"), ActionButton(localized("出す", "Send")) { LocalAPI.call("/notify-test", post: [:]) { _ in } })])
   }
 
   // サイトの中の設定を、サイトの面で開く
