@@ -136,6 +136,8 @@ body.side-off .pane { max-width:1480px; }
 .ab[aria-expanded="true"] { background:var(--sel); color:var(--text); }
 .ab[aria-expanded="true"]::before { display:none; }
 #note-btn.on { color:var(--text); }
+.ab.need { color:var(--yellow); background:color-mix(in srgb, var(--yellow) 12%, transparent); }
+.ab.need:hover { color:var(--yellow); background:color-mix(in srgb, var(--yellow) 20%, transparent); }
 #note-btn.on::after { content:""; position:absolute; top:6px; right:7px; width:6px; height:6px; border-radius:50%; background:var(--accent); box-shadow:0 0 0 2px var(--panel); }
 #refresh.spin svg { animation:spin .8s linear infinite; }
 @keyframes spin { to { transform:rotate(360deg); } }
@@ -481,6 +483,7 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
 <div class="topbar"><button type="button" class="searchbar" id="cmdk-open"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5l3 3"/></svg><span>画面・資料・プロジェクト・操作を探す…</span><kbd>⌘</kbd><kbd>K</kbd></button>
 <div class="tools">
   <button type="button" class="ab" id="refresh" data-tip="git・本番・GitHub を今すぐ確かめる" aria-label="今すぐ確かめる"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v4.5h-4.5"/></svg><span id="refresh-l">確かめる</span></button>
+  <button type="button" class="ab need" id="note-allow" hidden data-tip="お知らせはオンですが、このプロジェクトのページではまだ許可されていません">お知らせを許可</button>
   <button type="button" class="ab icon" id="note-btn" data-tip="お知らせ：オフ" aria-label="お知らせの設定" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 14 6 9"/><path d="M10 19a2 2 0 0 0 4 0"/></svg><span id="note-st" hidden>オフ</span></button>
   <button type="button" class="ab icon" id="theme-btn" data-tip="見た目と色" aria-label="見た目と色を変える" aria-haspopup="dialog" aria-expanded="false"><span id="theme-ico-dot"></span></button>
 </div></div>
@@ -1321,7 +1324,16 @@ themeUi();
 // ---- お知らせ（デスクトップ通知） ----
 // ブラウザの通知を使う。同じ知らせは tag で1つにまとまるので、タブを2つ開いていても二重に出ない。
 const canNote = "Notification" in window;
-let noteCfg = Object.assign({ on: false, ai: true, sites: true, github: true, local: false, docs: false }, PREFS.notify || {});
+const NOTE_DEF = { on: false, ai: true, sites: true, github: true, local: false, docs: false };
+let noteCfg = Object.assign({}, NOTE_DEF, PREFS.notify || {});
+// 前の版はお知らせ・見た目・色をこのページのブラウザに置いていた。まだサーバーに無ければ引き継ぐ。
+(() => {
+  const old = {};
+  try { const n = JSON.parse(localStorage.getItem("notify:" + CONFIG.root) || "null"); if (n && !PREFS.notify) { old.notify = n; noteCfg = Object.assign({}, NOTE_DEF, n); } } catch {}
+  const t = localStorage.getItem("theme"), a = localStorage.getItem("accent");
+  if (t && !PREFS.theme) old.theme = t; if (a && PREFS.accent === undefined) old.accent = a;
+  if (Object.keys(old).length) savePref(old).then(() => { localStorage.removeItem("notify:" + CONFIG.root); localStorage.removeItem("theme"); localStorage.removeItem("accent"); applyTheme(); noteUi(); });
+})();
 const notePop = $("#notepop");
 function noteUi() {
   const perm = canNote ? Notification.permission : "unsupported", live = noteCfg.on && perm === "granted";
@@ -1329,6 +1341,7 @@ function noteUi() {
   notePop.querySelectorAll("[data-k]").forEach(c => { c.checked = !!noteCfg[c.dataset.k]; c.disabled = !live; });
   $("#note-st").textContent = live ? "オン" : "オフ"; $("#note-btn").dataset.tip = "お知らせ：" + (live ? "オン" : "オフ");
   $("#note-btn").classList.toggle("on", live);
+  $("#note-allow").hidden = !(noteCfg.on && perm === "default");
   const m = $("#note-msg");
   m.className = "note-msg" + (perm === "denied" || perm === "unsupported" ? " ng" : "");
   m.textContent = perm === "unsupported" ? "このブラウザはお知らせに対応していません。"
@@ -1336,18 +1349,22 @@ function noteUi() {
     : noteCfg.on && perm === "default" ? "このページでは、まだお知らせが許可されていません。「試しに1件出す」を押すと、ブラウザが許可を聞きます。"
     : live ? "Mac で出ないときは、システム設定 → 通知 で、使っているブラウザの通知を許可してください。" : "";
 }
-function noteSave() { savePref({ notify: noteCfg }); noteUi(); }
+// 変えた項目だけを送る。返ってきた（ほかのタブの変更も入った）設定で、手元を合わせ直す。
+function noteSave(part) { savePref({ notify: part }).then(() => { noteCfg = Object.assign({}, NOTE_DEF, PREFS.notify || {}); noteUi(); if (!wz.hidden) wzNoteUi(); }); noteUi(); }
+// オンにするときは許可を聞く。断られた・対応していないときは、オフのまま残す（見た目と保存がずれないように）。
+async function noteTurn(on) {
+  if (on && canNote && Notification.permission === "default") { try { await Notification.requestPermission(); } catch {} }
+  if (on && (!canNote || Notification.permission === "denied")) on = false;
+  noteCfg.on = on; noteSave({ on });
+}
 function notify(kind, title, body, tag, always) {
   if (!canNote || Notification.permission !== "granted" || (!always && (!noteCfg.on || !noteCfg[kind]))) return;
   if (!always && document.visibilityState === "visible" && document.hasFocus()) return; // 見ているときは出さない
   try { const n = new Notification(title, { body, tag: CONFIG.root + "|" + (tag || title + body) }); n.onclick = () => { window.focus(); n.close(); }; } catch {}
 }
-$("#note-on").onchange = async e => {
-  noteCfg.on = e.target.checked;
-  if (noteCfg.on && canNote && Notification.permission === "default") { try { await Notification.requestPermission(); } catch {} }
-  noteSave();
-};
-notePop.querySelectorAll("[data-k]").forEach(c => c.onchange = () => { noteCfg[c.dataset.k] = c.checked; noteSave(); });
+$("#note-on").onchange = e => noteTurn(e.target.checked);
+notePop.querySelectorAll("[data-k]").forEach(c => c.onchange = () => { noteCfg[c.dataset.k] = c.checked; noteSave({ [c.dataset.k]: c.checked }); });
+$("#note-allow").onclick = async () => { await noteTurn(true); };
 $("#note-test").onclick = async () => {
   if (canNote && Notification.permission === "default") { try { await Notification.requestPermission(); } catch {} }
   notify("", `${CONFIG.title}：お知らせの試し`, "このようにデスクトップに出ます。", "test", true); noteUi();
@@ -1388,12 +1405,8 @@ function wzNoteUi() {
     : perm === "granted" && noteCfg.on ? "受け取ります。Mac で出ないときは、システム設定 → 通知 で、使っているブラウザを許可してください。"
     : "オンにすると、ブラウザがお知らせの許可を聞きます。「許可」を選んでください。";
 }
-$("#wz-note-on").onchange = async e => {
-  noteCfg.on = e.target.checked;
-  if (noteCfg.on && canNote && Notification.permission === "default") { try { await Notification.requestPermission(); } catch {} }
-  noteSave(); wzNoteUi();
-};
-$("#wz-kinds").querySelectorAll("[data-k]").forEach(c => c.onchange = () => { noteCfg[c.dataset.k] = c.checked; noteSave(); });
+$("#wz-note-on").onchange = async e => { await noteTurn(e.target.checked); wzNoteUi(); };
+$("#wz-kinds").querySelectorAll("[data-k]").forEach(c => c.onchange = () => { noteCfg[c.dataset.k] = c.checked; noteSave({ [c.dataset.k]: c.checked }); });
 $("#wz-note-test").onclick = async () => { await $("#note-test").onclick(); wzNoteUi(); };
 function wzDocs() {
   const bad = PINS.filter(p => !p.ok);
@@ -1416,14 +1429,19 @@ function wzShow(i) {
   if (wzStep === 1) wzNoteUi(); if (wzStep === 2) themeUi(); if (wzStep === 3) wzDocs();
   $("#wz-next").focus();
 }
-function openWz() { closePop(); closeNote(); closeTheme(); if (!$("#cmdk").hidden) closeCmdk(); wzPrevFocus = document.activeElement; $("#wz-proj").textContent = CONFIG.title; wz.hidden = false; wzShow(0); }
-function closeWz() { wz.hidden = true; savePref({ welcomed: true }); noteUi(); (wzPrevFocus && wzPrevFocus.focus ? wzPrevFocus : document.body).focus?.(); }
+// 案内を出している間は、裏の画面を触れない・Tab で入れないようにする（inert）
+const wzBehind = on => [...document.body.children].forEach(el => { if (el !== wz && el.tagName !== "SCRIPT") el.inert = on; });
+function openWz() { closePop(); closeNote(); closeTheme(); if (!$("#cmdk").hidden) closeCmdk(); wzPrevFocus = document.activeElement; $("#wz-proj").textContent = CONFIG.title; wzBehind(true); wz.hidden = false; wzShow(0); }
+function closeWz() { wz.hidden = true; wzBehind(false); savePref({ welcomed: true }); noteUi(); (wzPrevFocus && wzPrevFocus.focus ? wzPrevFocus : document.body).focus?.(); }
 $("#wz-next").onclick = () => wzStep === WZ_N - 1 ? closeWz() : wzShow(wzStep + 1);
 $("#wz-back").onclick = () => wzShow(wzStep - 1);
 $("#wz-skip").onclick = closeWz;
-wz.addEventListener("keydown", e => {
+// キーは document で受ける（色を選んだあとや余白を押したあとに、フォーカスが案内の外の body に落ちても効くように）
+document.addEventListener("keydown", e => {
+  if (wz.hidden || e.isComposing) return;
   if (e.key === "Escape") { e.preventDefault(); closeWz(); return; }
-  if (e.key === "Enter" && !e.isComposing && !e.target.closest("button, input, label")) { e.preventDefault(); $("#wz-next").click(); }
+  if (e.key === "Enter" && !e.target.closest?.("#wz button, #wz input, #wz label")) { e.preventDefault(); $("#wz-next").click(); return; }
+  if (e.key === "Tab" && !wz.contains(document.activeElement)) { e.preventDefault(); $("#wz-next").focus(); return; }
   // 案内の中だけを Tab で回る
   if (e.key === "Tab") {
     const f = [...wz.querySelectorAll("button, input, [tabindex]")].filter(x => !x.disabled && x.offsetParent !== null);

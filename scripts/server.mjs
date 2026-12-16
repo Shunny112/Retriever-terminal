@@ -466,17 +466,26 @@ const REG_DIR = process.env.DEV_STATUS_HOME ? path.resolve(process.env.DEV_STATU
 const REG = path.join(REG_DIR, "projects.json");
 // その人の好み（見た目・色・お知らせ・はじめの案内を見たか）。プロジェクトごとにポートが違ってもそろうように、ホームの .dev-status に置く。
 const PREFS = path.join(REG_DIR, "prefs.json");
-function readPrefs() { try { const p = JSON.parse(fs.readFileSync(PREFS, "utf8")); return p && typeof p === "object" && !Array.isArray(p) ? p : {}; } catch { return {}; } }
 const NOTE_KINDS = ["on", "ai", "sites", "github", "local", "docs"];
+const isHex = v => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
+// 決まった形の値だけを通す。ファイルを手で書き換えて変な値が入っていても、ページが壊れないように読むときにも使う。
+function cleanPrefs(src, base = {}) {
+  const p = { ...base };
+  if (!src || typeof src !== "object" || Array.isArray(src)) return p;
+  if (["light", "dark", "system"].includes(src.theme)) p.theme = src.theme;
+  if (src.accent === "" || isHex(src.accent)) p.accent = src.accent.toLowerCase();
+  if (["", "paper", "sky", "leaf", "fuji", "sakura"].includes(src.bg) || isHex(src.bg)) p.bg = src.bg.toLowerCase();
+  if (typeof src.glass === "boolean") p.glass = src.glass;
+  if (typeof src.welcomedAt === "string" && src.welcomedAt.length < 40) p.welcomedAt = src.welcomedAt;
+  // お知らせは、送られてきた項目だけを書き換える（古いタブが、ほかのタブで変えた項目を戻さないように）
+  if (src.notify && typeof src.notify === "object") { p.notify = { ...(p.notify || {}) }; for (const k of NOTE_KINDS) if (typeof src.notify[k] === "boolean") p.notify[k] = src.notify[k]; }
+  return p;
+}
+function readPrefs() { try { return cleanPrefs(JSON.parse(fs.readFileSync(PREFS, "utf8"))); } catch { return {}; } }
 function savePrefs(patch) {
-  const p = readPrefs();
-  if (["light", "dark", "system"].includes(patch.theme)) p.theme = patch.theme;
-  if (patch.accent === "" || /^#[0-9a-f]{6}$/i.test(patch.accent || "")) p.accent = String(patch.accent).toLowerCase();
-  if (["", "paper", "sky", "leaf", "fuji", "sakura"].includes(patch.bg) || /^#[0-9a-f]{6}$/i.test(patch.bg || "")) p.bg = String(patch.bg).toLowerCase();
-  if (typeof patch.glass === "boolean") p.glass = patch.glass;
+  const p = cleanPrefs({ ...patch, welcomedAt: undefined }, readPrefs());
   if (patch.welcomed === true) p.welcomedAt = now();
   if (patch.welcomed === false) delete p.welcomedAt;
-  if (patch.notify && typeof patch.notify === "object") { p.notify = {}; for (const k of NOTE_KINDS) p.notify[k] = !!patch.notify[k]; }
   fs.mkdirSync(REG_DIR, { recursive: true }); writeAtomic(PREFS, JSON.stringify(p, null, 1)); return p;
 }
 const readReg = () => { try { const r = JSON.parse(fs.readFileSync(REG, "utf8")); return r && typeof r === "object" && !Array.isArray(r) ? r : {}; } catch { return {}; } };
