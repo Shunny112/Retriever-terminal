@@ -475,7 +475,6 @@ function cleanPrefs(src, base = {}) {
   if (["light", "dark", "system"].includes(src.theme)) p.theme = src.theme;
   if (src.accent === "" || isHex(src.accent)) p.accent = src.accent.toLowerCase();
   if (["", "paper", "sky", "leaf", "fuji", "sakura"].includes(src.bg) || isHex(src.bg)) p.bg = src.bg.toLowerCase();
-  if (typeof src.glass === "boolean") p.glass = src.glass;
   if (typeof src.welcomedAt === "string" && src.welcomedAt.length < 40) p.welcomedAt = src.welcomedAt;
   // お知らせは、送られてきた項目だけを書き換える（古いタブが、ほかのタブで変えた項目を戻さないように）
   if (src.notify && typeof src.notify === "object") { p.notify = { ...(p.notify || {}) }; for (const k of NOTE_KINDS) if (typeof src.notify[k] === "boolean") p.notify[k] = src.notify[k]; }

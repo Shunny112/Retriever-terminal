@@ -2,7 +2,7 @@
 <html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>開発の現状（ローカル）</title>
-<script>window.PREFS=/*PREFS*/{};(function(){var d=document.documentElement,m=PREFS.theme||"light",a=PREFS.accent;d.dataset.theme=m==="system"?(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"):(m==="dark"?"dark":"light");if(/^#[0-9a-f]{6}$/i.test(a||""))d.style.setProperty("--accent",a);var B={paper:"#d9a441",sky:"#3b82f6",leaf:"#2fa36b",fuji:"#8b5cf6",sakura:"#e0559b"},t=B[PREFS.bg]||(/^#[0-9a-f]{6}$/i.test(PREFS.bg||"")?PREFS.bg:"");if(t){d.dataset.bg="1";d.style.setProperty("--tint",t);}if(PREFS.glass)d.dataset.glass="1";})();</script>
+<script>window.PREFS=/*PREFS*/{};(function(){var d=document.documentElement,m=PREFS.theme||"light",a=PREFS.accent;d.dataset.theme=m==="system"?(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"):(m==="dark"?"dark":"light");if(/^#[0-9a-f]{6}$/i.test(a||""))d.style.setProperty("--accent",a);var B={paper:"#d9a441",sky:"#3b82f6",leaf:"#2fa36b",fuji:"#8b5cf6",sakura:"#e0559b"},t=B[PREFS.bg]||(/^#[0-9a-f]{6}$/i.test(PREFS.bg||"")?PREFS.bg:"");if(t){d.dataset.bg="1";d.style.setProperty("--tint",t);}})();</script>
 <style>
 /* 暗い地に細い線。選んでいる行は少し明るい地にする。キーの印は小さな角丸の札。 */
 :root {
@@ -32,22 +32,6 @@
 :root[data-bg] { --bg:color-mix(in srgb, var(--tint) 14%, #f4f4f5); --panel:color-mix(in srgb, var(--tint) 5%, #ffffff); --raise:color-mix(in srgb, var(--tint) 7%, #f7f7f8); --raise2:color-mix(in srgb, var(--tint) 12%, #ededf0);
   --glass:color-mix(in srgb, var(--bg) 85%, transparent); --glass2:color-mix(in srgb, var(--panel) 90%, transparent); --glass3:color-mix(in srgb, var(--panel) 97%, transparent); }
 :root[data-bg][data-theme="dark"] { --bg:color-mix(in srgb, var(--tint) 12%, #0f0f10); --panel:color-mix(in srgb, var(--tint) 9%, #161617); --raise:color-mix(in srgb, var(--tint) 10%, #1d1d1f); --raise2:color-mix(in srgb, var(--tint) 13%, #252528); }
-/* リキッドガラス：後ろに色のにじみを置き、面を半透明のすりガラスにする */
-:root[data-glass] { --gl-bg:color-mix(in srgb, var(--panel) 50%, transparent); --gl-edge:rgba(255,255,255,.6); --gl-hi:rgba(255,255,255,.75);
-  --glass:color-mix(in srgb, var(--bg) 45%, transparent); --glass2:color-mix(in srgb, var(--panel) 50%, transparent); --glass3:color-mix(in srgb, var(--panel) 72%, transparent); }
-:root[data-glass][data-theme="dark"] { --gl-bg:color-mix(in srgb, var(--panel) 48%, transparent); --gl-edge:rgba(255,255,255,.12); --gl-hi:rgba(255,255,255,.16); }
-:root[data-glass] body { background:
-  radial-gradient(55vw 55vh at 6% 0%, color-mix(in srgb, var(--accent) 32%, transparent), transparent 70%),
-  radial-gradient(50vw 55vh at 100% 15%, color-mix(in srgb, var(--blue) 26%, transparent), transparent 70%),
-  radial-gradient(60vw 50vh at 55% 100%, color-mix(in srgb, var(--tint, var(--green)) 28%, transparent), transparent 70%),
-  var(--bg); background-attachment:fixed; }
-:root[data-glass] :is(.card, .tiles button, .docs aside, .side, .searchbar, .dochead) { background:var(--gl-bg); backdrop-filter:blur(26px) saturate(180%); -webkit-backdrop-filter:blur(26px) saturate(180%); border-color:var(--gl-edge); }
-:root[data-glass] :is(.card, .tiles button, .docs aside, .searchbar) { box-shadow:inset 0 1px 0 var(--gl-hi), 0 12px 32px -14px var(--shadow); }
-:root[data-glass] :is(.card, .tiles button, .docs aside) { border-radius:16px; }
-:root[data-glass] .side { border-right-color:var(--gl-edge); }
-:root[data-glass] :is(.pop, .cmdk-box, .wz-box) { border-color:var(--gl-edge); box-shadow:inset 0 1px 0 var(--gl-hi), 0 28px 70px var(--shadow); backdrop-filter:blur(34px) saturate(190%); -webkit-backdrop-filter:blur(34px) saturate(190%); }
-:root[data-glass] :is(.stats > div, .figs > div) { background:color-mix(in srgb, var(--raise) 55%, transparent); }
-@media (prefers-reduced-transparency: reduce) { :root[data-glass] :is(.card, .tiles button, .docs aside, .side, .searchbar, .dochead, .pop, .cmdk-box, .wz-box) { background:var(--panel); backdrop-filter:none; -webkit-backdrop-filter:none; } }
 * { box-sizing:border-box; }
 [hidden] { display:none !important; }
 html { background:var(--bg); }
@@ -245,7 +229,6 @@ body.side-off .pane { max-width:1480px; }
 .swatches .plain { background:var(--bg); box-shadow:inset 0 0 0 1px var(--line2); }
 .swatches .plain[aria-pressed="true"] { box-shadow:inset 0 0 0 1px var(--line2), 0 0 0 2px var(--panel), 0 0 0 4px var(--text); }
 .swatches .tintc { background:color-mix(in srgb, var(--c) 30%, var(--panel)); box-shadow:inset 0 0 0 1px var(--line); }
-.seg2 { grid-template-columns:repeat(2, 1fr); }
 .swatches .custom input { position:absolute; inset:0; opacity:0; cursor:pointer; width:100%; height:100%; }
 .theme-note { font-size:12px; color:var(--sub); margin:2px 9px 6px; }
 .theme-note button { border:0; background:none; padding:0; font:inherit; color:var(--blue); cursor:pointer; }
@@ -644,7 +627,7 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
    <section data-s="2" hidden>
     <p class="wz-kicker">2 / 3</p>
     <h1>見た目</h1>
-    <p class="wz-lead">明るさ・色・背景・質感を選びます。右上の色の丸から、いつでも変えられます。</p>
+    <p class="wz-lead">明るさ・色・背景を選びます。右上の色の丸から、いつでも変えられます。</p>
     <div class="theme-ctl wz-theme"></div>
    </section>
    <section data-s="3" hidden>
@@ -1270,13 +1253,11 @@ function applyTheme() {
   if (/^#[0-9a-f]{6}$/i.test(a || "")) d.style.setProperty("--accent", a); else d.style.removeProperty("--accent");
   const t = BGS.find(b => b[0] === PREFS.bg)?.[2] || (/^#[0-9a-f]{6}$/i.test(PREFS.bg || "") ? PREFS.bg : "");
   if (t) { d.dataset.bg = "1"; d.style.setProperty("--tint", t); } else { delete d.dataset.bg; d.style.removeProperty("--tint"); }
-  if (PREFS.glass) d.dataset.glass = "1"; else delete d.dataset.glass;
   themeUi(); redraw();
 }
 function setTheme(m) { savePref({ theme: m }); applyTheme(); }
 function setAccent(c) { savePref({ accent: c || "" }); applyTheme(); }
 function setBg(v) { savePref({ bg: v || "" }); applyTheme(); }
-function setGlass(on) { savePref({ glass: !!on }); applyTheme(); }
 darkMq.addEventListener("change", () => { if (themeMode() === "system") applyTheme(); });
 // 見た目の操作。右上の窓と、はじめの案内の両方に同じものを描く（.theme-ctl の中）。
 function themeUi() {
@@ -1288,20 +1269,18 @@ function themeUi() {
   <div class="swatches">${COLORS.map(([n, c]) => `<button type="button" style="--c:${c}" data-c="${c}" title="${n}" aria-label="${n}" aria-pressed="${c === a}"></button>`).join("")}<button type="button" class="custom" title="好きな色を選ぶ" aria-label="好きな色を選ぶ" aria-pressed="${!!a && !known}" style="--c:${a || "#888"}"><input type="color" class="accent-pick" value="${a || "#ef4f4f"}"></button></div>
   <p class="theme-note"><span>${!a ? "いまは、はじめの色です。" : known ? `いまは「${known[0]}」です。` : `いまは ${a} です。`}</span>${a ? '　<button type="button" class="accent-reset">はじめの色に戻す</button>' : ""}</p>
   <div class="pop-h">背景<small>画面の地の色</small></div>
-  <div class="swatches"><button type="button" class="plain" data-bg="" title="標準" aria-label="標準" aria-pressed="${!bg}"></button>${BGS.map(([k, n, c]) => `<button type="button" class="tintc" style="--c:${c}" data-bg="${k}" title="${n}" aria-label="${n}" aria-pressed="${bg === k}"></button>`).join("")}<button type="button" class="custom" title="好きな色を選ぶ" aria-label="背景に好きな色を選ぶ" aria-pressed="${bgCustom}" style="--c:${bgCustom ? bg : "#888"}"><input type="color" class="bg-pick" value="${bgCustom ? bg : "#3b82f6"}"></button></div>
-  <div class="pop-h">質感</div>
-  <div class="seg3 seg2">${[["0", "標準"], ["1", "リキッドガラス"]].map(([k, n]) => `<button type="button" data-glass="${k}" aria-pressed="${(k === "1") === !!PREFS.glass}">${n}</button>`).join("")}</div>`;
+  <div class="swatches"><button type="button" class="plain" data-bg="" title="標準" aria-label="標準" aria-pressed="${!bg}"></button>${BGS.map(([k, n, c]) => `<button type="button" class="tintc" style="--c:${c}" data-bg="${k}" title="${n}" aria-label="${n}" aria-pressed="${bg === k}"></button>`).join("")}<button type="button" class="custom" title="好きな色を選ぶ" aria-label="背景に好きな色を選ぶ" aria-pressed="${bgCustom}" style="--c:${bgCustom ? bg : "#888"}"><input type="color" class="bg-pick" value="${bgCustom ? bg : "#3b82f6"}"></button></div>`;
   document.querySelectorAll(".theme-ctl").forEach(el => {
     const ae = document.activeElement;
     if (el.contains(ae) && ae.matches(".accent-pick, .bg-pick")) return; // 色を選んでいる途中は描き直さない
-    const f = ae?.closest?.(".theme-ctl") === el ? (["m", "c", "bg", "glass"].map(k => ae.dataset[k] !== undefined ? `[data-${k}="${ae.dataset[k]}"]` : "").find(Boolean) || "") : "";
+    const f = ae?.closest?.(".theme-ctl") === el ? (["m", "c", "bg"].map(k => ae.dataset[k] !== undefined ? `[data-${k}="${ae.dataset[k]}"]` : "").find(Boolean) || "") : "";
     el.innerHTML = html; if (f) el.querySelector(f)?.focus();
   });
 }
 document.addEventListener("click", e => {
   if (!e.target.closest?.(".theme-ctl")) return;
-  const m = e.target.closest("[data-m]"), c = e.target.closest("button[data-c]"), b = e.target.closest("button[data-bg]"), g = e.target.closest("button[data-glass]");
-  if (m) setTheme(m.dataset.m); else if (c) setAccent(c.dataset.c); else if (b) setBg(b.dataset.bg); else if (g) setGlass(g.dataset.glass === "1"); else if (e.target.closest(".accent-reset")) setAccent("");
+  const m = e.target.closest("[data-m]"), c = e.target.closest("button[data-c]"), b = e.target.closest("button[data-bg]");
+  if (m) setTheme(m.dataset.m); else if (c) setAccent(c.dataset.c); else if (b) setBg(b.dataset.bg); else if (e.target.closest(".accent-reset")) setAccent("");
 });
 // 好きな色：動かしている間も色を変え、離したら覚える
 document.addEventListener("input", e => {
@@ -1464,8 +1443,7 @@ function cmdkAll() {
   items.push({ sec: "操作", t: off ? "左の一覧を出す" : "左の一覧を閉じる", r: "¥", run: () => setSide(!off) });
   const dark = document.documentElement.dataset.theme === "dark";
   items.push({ sec: "操作", t: dark ? "ライトモードにする" : "ダークモードにする", run: () => setTheme(dark ? "light" : "dark") });
-  items.push({ sec: "操作", t: "見た目と色を変える", r: "色・背景・リキッドガラス", run: () => openTheme() });
-  items.push({ sec: "操作", t: PREFS.glass ? "リキッドガラスをやめる" : "リキッドガラスにする", run: () => setGlass(!PREFS.glass) });
+  items.push({ sec: "操作", t: "見た目と色を変える", r: "色・背景", run: () => openTheme() });
   items.push({ sec: "操作", t: "はじめの案内をもう一度見る", r: "お知らせ・見た目・資料の確認", run: () => openWz() });
   items.push({ sec: "操作", t: "プロジェクトを追加する", run: () => { openPop(); showAdd(); } });
   items.push({ sec: "操作", t: "メモを書く", r: "6", run: () => { showTab("memo"); memoEl.focus(); } });
