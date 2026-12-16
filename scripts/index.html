@@ -2,17 +2,31 @@
 <html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>開発の現状（ローカル）</title>
+<script>document.documentElement.dataset.theme = localStorage.getItem("theme") === "dark" ? "dark" : "light";</script>
 <style>
 /* 暗い地に細い線。選んでいる行は少し明るい地にする。キーの印は小さな角丸の札。 */
 :root {
+  /* ライト（初めはこちら） */
+  color-scheme: light;
+  --bg:#f4f4f5; --panel:#ffffff; --raise:#f7f7f8; --raise2:#ededf0;
+  --line:rgba(0,0,0,.08); --line2:rgba(0,0,0,.14);
+  --text:#1c1c1e; --sub:#626268; --faint:#929298;
+  --sel:rgba(0,0,0,.065); --hover:rgba(0,0,0,.035); --fill:rgba(0,0,0,.05); --fill2:rgba(0,0,0,.06); --fill0:rgba(0,0,0,.015);
+  --glass:rgba(244,244,245,.85); --glass2:rgba(255,255,255,.9); --glass3:rgba(255,255,255,.97); --shadow:rgba(0,0,0,.16);
+  --primary-fg:#fff; --on-fg:#d63c3c; --axis:rgba(0,0,0,.35);
+  --accent:#ef4f4f; --blue:#1769e0; --green:#1f8f4e; --yellow:#b7791f; --bad:#d63c3c;
+  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Hiragino Sans","Noto Sans JP",sans-serif; --mono:"SF Mono",Menlo,"JetBrains Mono",monospace;
+  --side:240px; --top:56px; --bar:40px;
+}
+:root[data-theme="dark"] {
   color-scheme: dark;
   --bg:#0f0f10; --panel:#161617; --raise:#1d1d1f; --raise2:#252528;
   --line:rgba(255,255,255,.07); --line2:rgba(255,255,255,.13);
   --text:#ececec; --sub:#9a9a9e; --faint:#66666b;
-  --sel:rgba(255,255,255,.09); --hover:rgba(255,255,255,.05);
+  --sel:rgba(255,255,255,.09); --hover:rgba(255,255,255,.05); --fill:rgba(255,255,255,.06); --fill2:rgba(255,255,255,.08); --fill0:rgba(255,255,255,.02);
+  --glass:rgba(15,15,16,.82); --glass2:rgba(22,22,23,.9); --glass3:rgba(29,29,31,.97); --shadow:rgba(0,0,0,.55);
+  --primary-fg:#111; --on-fg:#ffb3b3; --axis:rgba(255,255,255,.3);
   --accent:#ff6363; --blue:#5aa9ff; --green:#59d185; --yellow:#f3c34f; --bad:#ff6b6b;
-  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Hiragino Sans","Noto Sans JP",sans-serif; --mono:"SF Mono",Menlo,"JetBrains Mono",monospace;
-  --side:240px; --top:56px; --bar:40px;
 }
 * { box-sizing:border-box; }
 [hidden] { display:none !important; }
@@ -29,15 +43,15 @@ a:hover { text-decoration:underline; }
 .ng { color:var(--bad); font-weight:600; }
 .nowrap { white-space:nowrap; }
 .empty { color:var(--sub); padding:10px 12px; }
-kbd { display:inline-block; min-width:18px; text-align:center; font-family:var(--sans); font-size:11px; line-height:18px; padding:0 5px; border-radius:5px; background:rgba(255,255,255,.08); color:var(--sub); }
+kbd { display:inline-block; min-width:18px; text-align:center; font-family:var(--sans); font-size:11px; line-height:18px; padding:0 5px; border-radius:5px; background:var(--fill2); color:var(--sub); }
 .btn { display:inline-flex; align-items:center; gap:6px; padding:4px 11px; border:1px solid var(--line2); border-radius:7px; background:var(--raise); color:var(--text); cursor:pointer; font-size:12.5px; line-height:1.6; white-space:nowrap; text-decoration:none; }
 .btn:hover { background:var(--raise2); text-decoration:none; }
 .btn:disabled { opacity:.35; cursor:default; background:var(--raise); }
-.btn.primary { background:var(--text); border-color:var(--text); color:#111; }
-.btn.on { background:rgba(255,99,99,.14); border-color:rgba(255,99,99,.4); color:#ffb3b3; }
+.btn.primary { background:var(--text); border-color:var(--text); color:var(--primary-fg); }
+.btn.on { background:rgba(255,99,99,.14); border-color:rgba(255,99,99,.4); color:var(--on-fg); }
 .dot { display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--faint); flex:none; }
 .dot.on { background:var(--green); }
-.ico { display:inline-grid; place-items:center; width:22px; height:22px; border-radius:6px; background:rgba(255,255,255,.06); flex:none; }
+.ico { display:inline-grid; place-items:center; width:22px; height:22px; border-radius:6px; background:var(--fill); flex:none; }
 .ico svg { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
 
 /* ---- 左の一覧 ---- */
@@ -77,12 +91,12 @@ body.side-off .actionbar { left:0; }
 body.side-off .pane { max-width:1480px; }
 
 /* ---- 上の検索の帯と、下の操作の帯 ---- */
-.topbar { position:sticky; top:0; z-index:20; height:var(--top); display:flex; align-items:center; gap:12px; padding:0 28px; background:rgba(15,15,16,.82); backdrop-filter:blur(18px) saturate(160%); -webkit-backdrop-filter:blur(18px) saturate(160%); border-bottom:1px solid var(--line); }
+.topbar { position:sticky; top:0; z-index:20; height:var(--top); display:flex; align-items:center; gap:12px; padding:0 28px; background:var(--glass); backdrop-filter:blur(18px) saturate(160%); -webkit-backdrop-filter:blur(18px) saturate(160%); border-bottom:1px solid var(--line); }
 .searchbar { flex:1; max-width:640px; display:flex; align-items:center; gap:10px; height:34px; padding:0 8px 0 12px; border:1px solid var(--line2); border-radius:10px; background:var(--raise); color:var(--faint); cursor:pointer; text-align:left; font-size:13.5px; }
 .searchbar:hover { background:var(--raise2); color:var(--sub); }
 .searchbar svg { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; }
 .searchbar span { flex:1; }
-.actionbar { position:fixed; left:var(--side); right:0; bottom:0; z-index:20; height:var(--bar); display:flex; align-items:center; gap:14px; padding:0 14px 0 20px; background:rgba(22,22,23,.9); backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px); border-top:1px solid var(--line); font-size:12px; color:var(--sub); }
+.actionbar { position:fixed; left:var(--side); right:0; bottom:0; z-index:20; height:var(--bar); display:flex; align-items:center; gap:14px; padding:0 14px 0 20px; background:var(--glass2); backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px); border-top:1px solid var(--line); font-size:12px; color:var(--sub); }
 .actionbar .grow { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .actionbar .btn { padding:2px 9px; font-size:12px; }
 .actionbar .sep { width:1px; height:16px; background:var(--line2); }
@@ -93,7 +107,7 @@ body.side-off .pane { max-width:1480px; }
 .checks { color:var(--faint); font-variant-numeric:tabular-nums; margin-left:10px; }
 
 /* ---- 小さな窓（プロジェクト・お知らせ） ---- */
-.pop { position:fixed; z-index:30; width:min(440px, calc(100vw - 24px)); max-height:calc(100vh - 40px); overflow:auto; background:rgba(29,29,31,.96); backdrop-filter:blur(24px); -webkit-backdrop-filter:blur(24px); border:1px solid var(--line2); border-radius:12px; box-shadow:0 18px 50px rgba(0,0,0,.55); padding:6px; }
+.pop { position:fixed; z-index:30; width:min(440px, calc(100vw - 24px)); max-height:calc(100vh - 40px); overflow:auto; background:var(--glass3); backdrop-filter:blur(24px); -webkit-backdrop-filter:blur(24px); border:1px solid var(--line2); border-radius:12px; box-shadow:0 18px 50px var(--shadow); padding:6px; }
 .pop-h { font-size:11px; font-weight:600; color:var(--faint); margin:8px 8px 4px; }
 .pop-h small { font-weight:400; margin-left:6px; }
 .plist { list-style:none; margin:0; padding:0; }
@@ -125,7 +139,7 @@ body.side-off .pane { max-width:1480px; }
 
 /* ---- コマンドの窓（⌘K） ---- */
 .cmdk { position:fixed; inset:0; z-index:50; background:rgba(0,0,0,.45); display:flex; justify-content:center; align-items:flex-start; padding-top:12vh; }
-.cmdk-box { width:min(680px, calc(100vw - 32px)); background:rgba(28,28,30,.97); backdrop-filter:blur(30px); -webkit-backdrop-filter:blur(30px); border:1px solid var(--line2); border-radius:14px; box-shadow:0 30px 80px rgba(0,0,0,.6); overflow:hidden; display:flex; flex-direction:column; max-height:min(560px, 76vh); }
+.cmdk-box { width:min(680px, calc(100vw - 32px)); background:var(--glass3); backdrop-filter:blur(30px); -webkit-backdrop-filter:blur(30px); border:1px solid var(--line2); border-radius:14px; box-shadow:0 30px 80px var(--shadow); overflow:hidden; display:flex; flex-direction:column; max-height:min(560px, 76vh); }
 .cmdk-q { display:block; width:100%; border:0; border-bottom:1px solid var(--line); background:none; color:var(--text); font:inherit; font-size:17px; padding:16px 18px; outline:0; }
 .cmdk-q::placeholder { color:var(--faint); }
 .cmdk ul { list-style:none; margin:0; padding:6px; overflow:auto; flex:1; }
@@ -136,7 +150,7 @@ body.side-off .pane { max-width:1480px; }
 .cmdk li.it .s { color:var(--faint); font-size:12px; margin-left:8px; }
 .cmdk li.it .r { color:var(--faint); font-size:11.5px; white-space:nowrap; }
 .cmdk li.none { color:var(--sub); padding:18px 12px; }
-.cmdk-foot { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:8px 12px; border-top:1px solid var(--line); background:rgba(255,255,255,.02); font-size:11.5px; color:var(--faint); }
+.cmdk-foot { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:8px 12px; border-top:1px solid var(--line); background:var(--fill0); font-size:11.5px; color:var(--faint); }
 .cmdk-foot span { display:inline-flex; gap:6px; align-items:center; }
 
 /* ---- 本文 ---- */
@@ -161,7 +175,7 @@ table { width:100%; border-collapse:collapse; font-size:13px; }
 th, td { text-align:left; vertical-align:top; padding:7px 10px; border-bottom:1px solid var(--line); }
 thead th { font-weight:500; font-size:11.5px; color:var(--faint); white-space:nowrap; }
 tbody tr:last-child > * { border-bottom:0; }
-tbody tr:hover > td { background:rgba(255,255,255,.02); }
+tbody tr:hover > td { background:var(--fill0); }
 tbody th { font-weight:400; color:var(--sub); font-size:12.5px; white-space:nowrap; }
 td.num, th.num { text-align:right; white-space:nowrap; }
 .card.flush th:first-child, .card.flush td:first-child { padding-left:16px; }
@@ -188,7 +202,7 @@ details.tbl { margin-top:8px; font-size:13px; }
 ol.pins { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(auto-fill, minmax(280px, 1fr)); gap:2px 14px; }
 ol.pins button { display:flex; gap:11px; align-items:center; width:100%; text-align:left; padding:7px 8px; border:0; border-radius:8px; background:none; cursor:pointer; }
 ol.pins button:hover { background:var(--hover); }
-ol.pins .no { flex:none; width:22px; height:22px; border-radius:6px; background:rgba(255,255,255,.06); color:var(--sub); font-size:11.5px; display:grid; place-items:center; font-variant-numeric:tabular-nums; }
+ol.pins .no { flex:none; width:22px; height:22px; border-radius:6px; background:var(--fill); color:var(--sub); font-size:11.5px; display:grid; place-items:center; font-variant-numeric:tabular-nums; }
 ol.pins b { font-size:13.5px; font-weight:500; display:block; line-height:1.45; }
 ol.pins small { color:var(--faint); font-size:11.5px; }
 ol.pins .miss b { color:var(--bad); }
@@ -204,7 +218,7 @@ ol.pins .miss b { color:var(--bad); }
 .strip { margin:14px 0 0; }
 .strip .row { display:grid; grid-template-columns:96px 1fr; align-items:center; gap:8px; font-size:11.5px; color:var(--faint); margin-bottom:3px; }
 .strip .cells { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:2px; height:16px; }
-.strip .cells i { display:block; background:rgba(255,255,255,.05); border-radius:3px; }
+.strip .cells i { display:block; background:var(--fill); border-radius:3px; }
 .strip .axis { display:flex; justify-content:space-between; margin-left:104px; font-size:11px; color:var(--faint); font-variant-numeric:tabular-nums; }
 .vnote { font-size:11.5px; color:var(--faint); margin:6px 0 0; }
 ol.ev { list-style:none; margin:0; padding:0; max-height:300px; overflow:auto; }
@@ -216,7 +230,7 @@ ol.ev li.new { background:rgba(243,195,79,.07); }
 /* 手元の作業 */
 .repo-h { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
 .repo-h h3 { margin:0; font-size:14px; }
-.chip { display:inline-block; font-size:11.5px; padding:1px 8px; border-radius:6px; background:rgba(255,255,255,.06); color:var(--sub); white-space:nowrap; }
+.chip { display:inline-block; font-size:11.5px; padding:1px 8px; border-radius:6px; background:var(--fill); color:var(--sub); white-space:nowrap; }
 .chip.mono { font-family:var(--mono); font-size:11px; }
 .stats { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
 .stats > div { background:var(--raise); border-radius:9px; padding:8px 12px; }
@@ -224,7 +238,8 @@ ol.ev li.new { background:rgba(243,195,79,.07); }
 .stats b { font-size:17px; font-weight:600; font-variant-numeric:tabular-nums; }
 
 /* 本番・グラフ */
-.viz { --s1:#5aa9ff; --s2:#ff8a5c; --s3:#59d185; --grid:rgba(255,255,255,.07); --axis:rgba(255,255,255,.3); --crit:#ff6b6b; position:relative; }
+.viz { --s1:#2f7ae5; --s2:#e8693a; --s3:#2e9e5b; --grid:var(--line); --crit:var(--bad); position:relative; }
+:root[data-theme="dark"] .viz { --s1:#5aa9ff; --s2:#ff8a5c; --s3:#59d185; }
 .figs { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:14px; }
 .figs > div { padding:9px 12px; background:var(--raise); border-radius:9px; }
 .figs .k { font-size:12px; color:var(--sub); display:flex; align-items:center; gap:6px; }
@@ -234,7 +249,7 @@ ol.ev li.new { background:rgba(243,195,79,.07); }
 .figs .d { font-size:11.5px; color:var(--faint); font-variant-numeric:tabular-nums; }
 .vhead { display:flex; justify-content:space-between; align-items:center; margin:2px 0 10px; gap:12px; flex-wrap:wrap; }
 .vhead h3 { margin:0; }
-.seg { display:inline-flex; padding:2px; gap:2px; border-radius:8px; background:rgba(255,255,255,.06); }
+.seg { display:inline-flex; padding:2px; gap:2px; border-radius:8px; background:var(--fill); }
 .seg button { font-size:12px; padding:2px 11px; border:0; border-radius:6px; background:none; color:var(--sub); cursor:pointer; }
 .seg button[aria-pressed="true"] { background:var(--raise2); color:var(--text); }
 .legend { display:flex; gap:14px; font-size:12px; color:var(--sub); }
@@ -244,7 +259,7 @@ ol.ev li.new { background:rgba(243,195,79,.07); }
 svg.chart { display:block; width:100%; height:auto; overflow:visible; }
 svg.chart text { font-family:var(--sans); font-size:11.5px; fill:var(--faint); }
 svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
-.tip { position:fixed; pointer-events:none; background:rgba(29,29,31,.97); border:1px solid var(--line2); border-radius:8px; box-shadow:0 10px 30px rgba(0,0,0,.5); padding:7px 10px; font-size:12px; line-height:1.55; display:none; z-index:40; white-space:nowrap; }
+.tip { position:fixed; pointer-events:none; background:var(--glass3); border:1px solid var(--line2); border-radius:8px; box-shadow:0 10px 30px var(--shadow); padding:7px 10px; font-size:12px; line-height:1.55; display:none; z-index:40; white-space:nowrap; }
 .tip .row { display:flex; align-items:center; gap:7px; }
 .tip .row b { font-variant-numeric:tabular-nums; min-width:56px; text-align:right; font-weight:600; }
 .tip .row i { display:inline-block; width:10px; height:3px; border-radius:2px; }
@@ -270,7 +285,7 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
 .doccat button.old { color:var(--sub); }
 #pinlist .doccat > summary span:first-child::before { content:"★"; width:16px; color:var(--yellow); transform:none; }
 .badge { font-size:10.5px; border-radius:5px; padding:0 5px; margin-left:6px; white-space:nowrap; vertical-align:1px; }
-.badge.new { color:var(--green); background:rgba(89,209,133,.12); } .badge.old { color:var(--faint); background:rgba(255,255,255,.06); }
+.badge.new { color:var(--green); background:rgba(89,209,133,.12); } .badge.old { color:var(--faint); background:var(--fill); }
 .dochead { position:sticky; top:var(--top); z-index:3; background:var(--bg); display:flex; justify-content:space-between; align-items:center; gap:12px; padding:10px 0; }
 .dochead .dt { min-width:0; }
 .dochead b { font-size:15px; font-weight:600; display:block; line-height:1.4; }
@@ -457,6 +472,7 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
 <div class="actionbar">
   <span id="conn">接続中</span><span class="grow"><span class="checks">確かめた時刻　手元 <span id="t-local">—</span>・本番 <span id="t-sites">—</span>・GitHub <span id="t-repos">—</span></span></span>
   <button type="button" class="btn" id="note-btn" aria-haspopup="dialog" aria-expanded="false">お知らせ <span id="note-st" class="sub">オフ</span></button>
+  <button type="button" class="btn" id="theme-btn" title="ライト・ダークを切り替える">ライト</button>
   <button type="button" class="btn" id="refresh">今すぐ確かめる</button>
   <span class="sep"></span>
   <button type="button" class="btn" id="cmdk-open2">操作 <kbd>⌘</kbd><kbd>K</kbd></button>
@@ -864,7 +880,7 @@ function drawLine(d) {
       if (p.ms == null) { pen = false; return; }
       dstr += (pen ? "L" : "M") + X(p.t).toFixed(1) + " " + Y(p.ms).toFixed(1);
       const nextNull = !pts[i + 1] || pts[i + 1].ms == null;
-      if (!pen && nextNull) el("circle", { cx: X(p.t), cy: Y(p.ms), r: 4, fill: css(v), stroke: "#161617", "stroke-width": 2 }, svg);
+      if (!pen && nextNull) el("circle", { cx: X(p.t), cy: Y(p.ms), r: 4, fill: css(v), stroke: css("--panel"), "stroke-width": 2 }, svg);
       pen = true; last = p;
     });
     if (dstr) el("path", { d: dstr, fill: "none", stroke: css(v), "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
@@ -914,7 +930,7 @@ function drawBars(st) {
     if (tot(c) && (i === best || i === days - 1)) txt(svg, cx, Y(tot(c)) - 5, String(tot(c)), { "text-anchor": "middle", class: "lab" });
     if (i % 5 === 4 || i === 0) txt(svg, cx, H - 8, `${c.d.getMonth() + 1}/${c.d.getDate()}`, { "text-anchor": "middle" });
     const hit = el("rect", { x: L + slot * i, y: T, width: slot, height: ph, fill: "transparent", tabindex: 0 }, svg);
-    const show = evt => { hit.setAttribute("fill", "rgba(255,255,255,.05)"); showTip(evt, `${c.d.getMonth() + 1}月${c.d.getDate()}日`, [...REPO_SER.map(([k, n, v]) => [css(v), n, `${c.v[k] || 0}件`]), ["transparent", "合計", `${tot(c)}件`]]); };
+    const show = evt => { hit.setAttribute("fill", css("--hover")); showTip(evt, `${c.d.getMonth() + 1}月${c.d.getDate()}日`, [...REPO_SER.map(([k, n, v]) => [css(v), n, `${c.v[k] || 0}件`]), ["transparent", "合計", `${tot(c)}件`]]); };
     hit.addEventListener("pointermove", show); hit.addEventListener("focus", e => { const r = hit.getBoundingClientRect(); show({ clientX: r.right, clientY: r.top + 20 }); });
     hit.addEventListener("pointerleave", () => { hit.setAttribute("fill", "transparent"); hideTip(); }); hit.addEventListener("blur", () => { hit.setAttribute("fill", "transparent"); hideTip(); });
   });
@@ -1049,6 +1065,15 @@ function setSide(off) { document.body.classList.toggle("side-off", off); $("#sid
 $("#side-close").onclick = () => { setSide(true); $("#side-open").focus(); };
 $("#side-open").onclick = () => { setSide(false); $("#side-close").focus(); };
 setSide(localStorage.getItem(SIDE_KEY) === "1");
+// ---- ライト・ダーク ----
+// 初めはライト。選んだほうを覚えておく（どのプロジェクトでも同じ）。
+function setTheme(t) {
+  document.documentElement.dataset.theme = t; localStorage.setItem("theme", t);
+  $("#theme-btn").textContent = t === "dark" ? "ダーク" : "ライト";
+  if (lastState) { setSeries(lastState); drawBars(lastState); } if (lastSeries) { drawFigs(lastSeries); drawLine(lastSeries); }
+}
+$("#theme-btn").onclick = () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+$("#theme-btn").textContent = document.documentElement.dataset.theme === "dark" ? "ダーク" : "ライト";
 // ---- お知らせ（デスクトップ通知） ----
 // ブラウザの通知を使う。同じ知らせは tag で1つにまとまるので、タブを2つ開いていても二重に出ない。
 const NOTE_KEY = "notify:" + CONFIG.root, canNote = "Notification" in window;
@@ -1115,6 +1140,8 @@ function cmdkAll() {
   const off = document.body.classList.contains("side-off");
   items.push({ sec: "操作", t: "今すぐ確かめる", r: "git・本番・GitHub", run: () => $("#refresh").click() });
   items.push({ sec: "操作", t: off ? "左の一覧を出す" : "左の一覧をしまう", r: "¥", run: () => setSide(!off) });
+  const dark = document.documentElement.dataset.theme === "dark";
+  items.push({ sec: "操作", t: dark ? "ライトモードにする" : "ダークモードにする", run: () => setTheme(dark ? "light" : "dark") });
   items.push({ sec: "操作", t: "プロジェクトを追加する", run: () => { openPop(); showAdd(); } });
   items.push({ sec: "操作", t: "メモを書く", r: "6", run: () => { showTab("memo"); memoEl.focus(); } });
   if (typeof openNote === "function") items.push({ sec: "操作", t: "お知らせの設定", run: () => openNote() });
