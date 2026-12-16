@@ -20,6 +20,7 @@ echo "$TARGETS" | awk '!seen[$0]++' | while IFS= read -r BASE; do
   if [ "$SRC" = "$DEST" ]; then continue; fi
   rm -rf "$DEST"; mkdir -p "$DEST"
   cp -R "$SRC/SKILL.md" "$SRC/README.md" "$SRC/scripts" "$DEST/"
+  [ -f "$SRC/GUIDE.md" ] && cp "$SRC/GUIDE.md" "$DEST/"
   [ -f "$SRC/VERSION" ] && cp "$SRC/VERSION" "$DEST/"
   echo "入れました: ${DEST}"
 done

@@ -37,6 +37,7 @@ fi
 iconutil -c icns "$TMP/AppIcon.iconset" -o "$APP/Contents/Resources/AppIcon.icns"
 
 # スキルを中に入れておく（まだスキルを入れていない人が、アプリだけで使い始められるように）
+cp "$ROOT/GUIDE.md" "$APP/Contents/Resources/skill/"
 cp -R "$ROOT/SKILL.md" "$ROOT/README.md" "$ROOT/install.sh" "$ROOT/scripts" "$APP/Contents/Resources/skill/"
 [ -f "$ROOT/VERSION" ] && cp "$ROOT/VERSION" "$APP/Contents/Resources/skill/"
 # ターミナルの面の画面（xterm.js を同梱。インターネットからは読まない）

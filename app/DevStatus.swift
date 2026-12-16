@@ -1322,6 +1322,7 @@ final class MainController: NSWindowController, NSWindowDelegate, NSMenuItemVali
   @objc func showLauncher() { currentTab?.active?.launcher() }
   @objc func openTerminalAction() { openTerminal(beside: currentTab?.active) }
   @objc func openBrowser() { currentTab?.active?.openBrowser() }
+  @objc func openGuide() { currentTab?.active?.web.evaluateJavaScript("typeof openGuide === 'function' && openGuide()") }
   @objc func openPalette() { currentTab?.active?.web.evaluateJavaScript("document.getElementById('cmdk-open')?.click()") }
   @objc func selectTabMenu(_ sender: NSMenuItem) { selectTab(sender.tag) }
 
@@ -1459,15 +1460,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let tr = NSMenuItem(title: localized("窓を透かす", "Translucent Window"), action: #selector(MainController.toggleTranslucent(_:)), keyEquivalent: "")
     tr.target = m; tr.state = Palette.translucent ? .on : .off; view.addItem(tr)
     item(view, localized("フルスクリーンにする", "Enter Full Screen"), #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])
+    let help = NSMenu(title: localized("ヘルプ", "Help"))
+    item(help, localized("Retriever の使い方", "Retriever Guide"), #selector(MainController.openGuide), "?", target: m)
     let win = NSMenu(title: localized("ウインドウ", "Window"))
     item(win, localized("しまう", "Minimize"), #selector(NSWindow.performMiniaturize(_:)), "m")
     item(win, localized("拡大／縮小", "Zoom"), #selector(NSWindow.performZoom(_:)), "")
     win.addItem(.separator())
     for i in 0..<9 { item(win, localized("タブ \(i + 1)", "Tab \(i + 1)"), #selector(MainController.selectTabMenu(_:)), "\(i + 1)", target: m, tag: i) }
-    for (title, menu) in [("Retriever", app), (localized("ファイル", "File"), file), (localized("編集", "Edit"), edit), (localized("表示", "View"), view), (localized("ウインドウ", "Window"), win)] {
+    for (title, menu) in [("Retriever", app), (localized("ファイル", "File"), file), (localized("編集", "Edit"), edit), (localized("表示", "View"), view), (localized("ウインドウ", "Window"), win), (localized("ヘルプ", "Help"), help)] {
       let top = NSMenuItem(title: title, action: nil, keyEquivalent: ""); top.submenu = menu; bar.addItem(top)
     }
     NSApp.mainMenu = bar
+    NSApp.helpMenu = help
   }
 }
 

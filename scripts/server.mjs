@@ -534,6 +534,7 @@ function cleanPrefs(src, base = {}) {
   // お知らせは、送られてきた項目だけを書き換える（古いタブが、ほかのタブで変えた項目を戻さないように）
   if (src.notify && typeof src.notify === "object") { p.notify = { ...(p.notify || {}) }; for (const k of NOTE_KINDS) if (typeof src.notify[k] === "boolean") p.notify[k] = src.notify[k]; }
   if (TERM_APPS.some(a => a[0] === src.terminal)) p.terminal = src.terminal;
+  if (["", "mono", "sans", "maru", "mincho"].includes(src.font)) p.font = src.font;
   return p;
 }
 // ターミナルで開く（Mac）。決まった一覧のうち、このパソコンに入っているアプリで、このプロジェクトのフォルダを開く。
@@ -778,6 +779,13 @@ const server = http.createServer(async (req, res) => {
     return fs.readFile(real, (e, buf) => {
       if (e) { res.writeHead(404); return res.end(); }
       sendDoc(res, ext, buf, isMd, rel);
+    });
+  }
+  // 使い方（スキルのフォルダの GUIDE.md）。資料と同じ形で出す。
+  if (u.pathname === "/guide") {
+    return fs.readFile(path.join(SKILL_DIR, "GUIDE.md"), (e, buf) => {
+      if (e) { res.writeHead(404); return res.end(); }
+      sendDoc(res, ".md", buf, true, "GUIDE.md");
     });
   }
   if (u.pathname.startsWith("/doc/")) {

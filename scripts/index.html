@@ -261,6 +261,12 @@ body.side-off .pane { max-width:1480px; }
 .seg3 button { border:0; background:none; padding:6px 0; border-radius:7px; font:inherit; font-size:12.5px; color:var(--sub); cursor:pointer; }
 .seg3 button:hover { color:var(--text); }
 .seg3 button[aria-pressed="true"] { background:var(--panel); color:var(--text); box-shadow:0 1px 3px var(--shadow); }
+.fonts { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:6px; margin:6px 9px 8px; }
+.fonts button { display:flex; flex-direction:column; align-items:center; gap:2px; padding:7px 4px; border:1px solid var(--line); border-radius:6px; background:none; color:var(--text); cursor:pointer; }
+.fonts button:hover { background:var(--hover); }
+.fonts button[aria-pressed="true"] { border-color:var(--accent); background:var(--sel); }
+.fonts b { font-size:13px; font-weight:400; white-space:nowrap; } .fonts span { font-size:10.5px; color:var(--sub); font-family:var(--sans); }
+.wz-theme .fonts { margin-left:0; margin-right:0; }
 .swatches { display:grid; grid-template-columns:repeat(10, 1fr); gap:6px; margin:6px 9px 8px; }
 .swatches button { position:relative; aspect-ratio:1; border:0; border-radius:50%; background:var(--c); cursor:pointer; }
 .swatches button:hover { transform:scale(1.08); }
@@ -698,7 +704,7 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
      <li><span><kbd>J</kbd><kbd>K</kbd></span>次・前の資料</li>
      <li><span><kbd>¥</kbd></span>左の一覧を閉じる・出す</li>
     </ul>
-    <p class="wz-msg">この案内は、<kbd>⌘</kbd><kbd>K</kbd> の「はじめの案内をもう一度見る」から、いつでも見直せます。</p>
+    <p class="wz-msg">この案内は、<kbd>⌘</kbd><kbd>K</kbd> の「はじめの案内をもう一度見る」から、いつでも見直せます。くわしい使い方は <kbd>⌘</kbd><kbd>K</kbd> の「使い方を見る」にあります。見た目と文字は、右上の丸いボタンからいつでも変えられます。</p>
    </section>
    <div class="wz-foot">
     <button type="button" class="ab" id="wz-skip">スキップ</button>
@@ -1196,9 +1202,12 @@ let docCur = localStorage.getItem(DOC_KEY) || "";
 const catOpen = {};
 $("#docs-where").textContent = `${CONFIG.docsDir === "." ? "プロジェクト直下" : CONFIG.docsDir + "/"} の .md と .html。直すと、ここがすぐ読み直されます`;
 const catRank = c => { const i = CAT_ORDER.indexOf(c); return i < 0 ? CAT_ORDER.length - 1.5 : i; };
-const allDocs = () => PINS.concat(DOCS);
-const docUrl = d => d.pin != null ? `/pin/${d.pin}/${encodeURIComponent(d.name)}` : "/doc/" + encodeURIComponent(d.f);
-function openDoc(f) { const same = curTab === "docs"; docCur = f; localStorage.setItem(DOC_KEY, f); showTab("docs"); if (same) scrollTo(0, 0); loadDoc(); fillDocs(); }
+// 使い方は、資料の一覧には並べず、⌘K などから開いたときだけ資料の画面に出す
+const GUIDE = { f: "guide:", title: "Retriever の使い方", cat: "使い方", at: "", guide: true };
+const allDocs = () => PINS.concat(DOCS, [GUIDE]);
+const docUrl = d => d.guide ? "/guide" : d.pin != null ? `/pin/${d.pin}/${encodeURIComponent(d.name)}` : "/doc/" + encodeURIComponent(d.f);
+const openGuide = () => openDoc(GUIDE.f);
+function openDoc(f) { const same = curTab === "docs"; docCur = f; localStorage.setItem(DOC_KEY, f); if (f === GUIDE.f) fillDocs(); showTab("docs"); if (same) scrollTo(0, 0); loadDoc(); fillDocs(); }
 // 一覧に並んでいる順で、前・次の資料に移る
 function docStep(dir) { const fs = [...document.querySelectorAll("#pinlist button, #doclist button")].map(b => b.dataset.f); const n = fs[fs.indexOf(docCur) + dir]; if (n) openDoc(n); }
 function docNavState() { const fs = [...document.querySelectorAll("#pinlist button, #doclist button")].map(b => b.dataset.f), i = fs.indexOf(docCur); $("#docprev").disabled = i <= 0; $("#docnext").disabled = i < 0 || i >= fs.length - 1; }
@@ -1215,7 +1224,7 @@ function fillPins() {
 }
 function fillDocs() {
   fillPins();
-  paneHide("docs", !DOCS.length && !PINS.length);
+  paneHide("docs", !DOCS.length && !PINS.length && docCur !== GUIDE.f);
   tabCount("#n-docs", DOCS.length ? String(DOCS.filter(d => !d.old).length) : "");
   const q = $("#docq").value.trim().toLowerCase(), showOld = $("#docold").checked;
   const hit = d => (showOld || !d.old || d.f === docCur) && (!q || d.title.toLowerCase().includes(q) || d.f.toLowerCase().includes(q));
@@ -1247,7 +1256,8 @@ function loadDoc(why) {
   // 資料から高さの知らせが届かないとき（資料の作りによる）は、画面いっぱいの高さにして、枠の中で読めるようにする
   frameSized = false; clearTimeout(frameTimer);
   frameTimer = setTimeout(() => { if (!frameSized) $("#frame").style.height = Math.max(600, innerHeight - 140) + "px"; }, 2500);
-  $("#doctitle").textContent = d.title; $("#docpath").textContent = d.pin != null ? `${d.path}・必須の資料・更新 ${fmt(d.at)}` : `${d.f}・${d.cat}・更新 ${fmt(d.at)}`;
+  $("#doctitle").textContent = d.title; $("#docpath").textContent = d.guide ? "⌘K の「使い方を見る」から、いつでも開けます" : d.pin != null ? `${d.path}・必須の資料・更新 ${fmt(d.at)}` : `${d.f}・${d.cat}・更新 ${fmt(d.at)}`;
+  $("#docpin").hidden = !!d.guide;
   $("#docopen").href = url; $("#docinfo").textContent = why || ""; clearTimeout(infoTimer); if (why) infoTimer = setTimeout(() => { $("#docinfo").textContent = ""; }, 6000);
   const pinned = d.pin != null || PINS.some(p => p.path === docPathFromRoot(d));
   $("#docpin").textContent = pinned ? "★ 必須から外す" : "☆ 必須にする"; $("#docpin").className = "btn" + (pinned ? " on" : "");
@@ -1351,6 +1361,9 @@ setSide(localStorage.getItem(SIDE_KEY) === "1");
 // ---- 見た目と色 ----
 // 見た目はライト（初め）・ダーク・Mac に合わせる。色は選んでいる所や印の色。どちらも覚えておき、どのプロジェクトでも同じにする。
 const BGS = [["paper", "紙", "#d9a441"], ["sky", "空", "#3b82f6"], ["leaf", "若葉", "#2fa36b"], ["fuji", "藤", "#8b5cf6"], ["sakura", "桜", "#e0559b"]];
+// 文字の種類。"" は標準（アプリの中は等幅、ブラウザはゴシック）
+const FONTS = [["", "標準"], ["mono", "等幅"], ["sans", "ゴシック"], ["maru", "丸ゴシック"], ["mincho", "明朝"]];
+const FONT_CSS = { mono: '"SF Mono",Menlo,"Hiragino Sans","Hiragino Kaku Gothic ProN",monospace', sans: '-apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif', maru: '"Hiragino Maru Gothic ProN","Hiragino Sans",sans-serif', mincho: '"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif' };
 const COLORS = [["赤", "#ef4f4f"], ["橙", "#f07a2a"], ["黄", "#d9a01c"], ["緑", "#28a35a"], ["青", "#2f7ae5"], ["藍", "#5b5bd6"], ["紫", "#8b5cf6"], ["桃", "#e0559b"], ["灰", "#6b6b73"]];
 const darkMq = matchMedia("(prefers-color-scheme: dark)"), themePop = $("#themepop");
 // 好みはサーバー（ホームの .dev-status/prefs.json）に置く。どのプロジェクトのページでも同じになる。
@@ -1368,11 +1381,14 @@ function applyTheme() {
   if (/^#[0-9a-f]{6}$/i.test(a || "")) d.style.setProperty("--accent", a); else d.style.removeProperty("--accent");
   const t = BGS.find(b => b[0] === PREFS.bg)?.[2] || (/^#[0-9a-f]{6}$/i.test(PREFS.bg || "") ? PREFS.bg : "");
   if (t) { d.dataset.bg = "1"; d.style.setProperty("--tint", t); } else { delete d.dataset.bg; d.style.removeProperty("--tint"); }
+  // 文字：アプリの中の決まり（!important）より強くするため、important で付ける
+  const fc = FONT_CSS[PREFS.font]; if (fc) d.style.setProperty("--sans", fc, "important"); else d.style.removeProperty("--sans");
   themeUi(); redraw();
 }
 function setTheme(m) { savePref({ theme: m }); applyTheme(); }
 function setAccent(c) { savePref({ accent: c || "" }); applyTheme(); }
 function setBg(v) { savePref({ bg: v || "" }); applyTheme(); }
+function setFont(v) { savePref({ font: v || "" }); applyTheme(); }
 darkMq.addEventListener("change", () => { if (themeMode() === "system") applyTheme(); });
 // 見た目の操作。右上の窓と、はじめの案内の両方に同じものを描く（.theme-ctl の中）。
 function themeUi() {
@@ -1384,7 +1400,9 @@ function themeUi() {
   <div class="swatches">${COLORS.map(([n, c]) => `<button type="button" style="--c:${c}" data-c="${c}" title="${n}" aria-label="${n}" aria-pressed="${c === a}"></button>`).join("")}<button type="button" class="custom" title="好きな色を選ぶ" aria-label="好きな色を選ぶ" aria-pressed="${!!a && !known}" style="--c:${a || "#888"}"><input type="color" class="accent-pick" value="${a || "#ef4f4f"}"></button></div>
   <p class="theme-note"><span>${!a ? "いまは、はじめの色です。" : known ? `いまは「${known[0]}」です。` : `いまは ${a} です。`}</span>${a ? '　<button type="button" class="accent-reset">はじめの色に戻す</button>' : ""}</p>
   <div class="pop-h">背景<small>画面の地の色</small></div>
-  <div class="swatches"><button type="button" class="plain" data-bg="" title="標準" aria-label="標準" aria-pressed="${!bg}"></button>${BGS.map(([k, n, c]) => `<button type="button" class="tintc" style="--c:${c}" data-bg="${k}" title="${n}" aria-label="${n}" aria-pressed="${bg === k}"></button>`).join("")}<button type="button" class="custom" title="好きな色を選ぶ" aria-label="背景に好きな色を選ぶ" aria-pressed="${bgCustom}" style="--c:${bgCustom ? bg : "#888"}"><input type="color" class="bg-pick" value="${bgCustom ? bg : "#3b82f6"}"></button></div>`;
+  <div class="swatches"><button type="button" class="plain" data-bg="" title="標準" aria-label="標準" aria-pressed="${!bg}"></button>${BGS.map(([k, n, c]) => `<button type="button" class="tintc" style="--c:${c}" data-bg="${k}" title="${n}" aria-label="${n}" aria-pressed="${bg === k}"></button>`).join("")}<button type="button" class="custom" title="好きな色を選ぶ" aria-label="背景に好きな色を選ぶ" aria-pressed="${bgCustom}" style="--c:${bgCustom ? bg : "#888"}"><input type="color" class="bg-pick" value="${bgCustom ? bg : "#3b82f6"}"></button></div>
+  <div class="pop-h">文字</div>
+  <div class="fonts">${FONTS.map(([k, n]) => `<button type="button" data-font="${k}" aria-pressed="${(PREFS.font || "") === k}" style="font-family:${k ? FONT_CSS[k].replace(/"/g, "&quot;") : "var(--sans)"}"><b>あア Aa</b><span>${n}</span></button>`).join("")}</div>`;
   document.querySelectorAll(".theme-ctl").forEach(el => {
     const ae = document.activeElement;
     if (el.contains(ae) && ae.matches(".accent-pick, .bg-pick")) return; // 色を選んでいる途中は描き直さない
@@ -1394,7 +1412,8 @@ function themeUi() {
 }
 document.addEventListener("click", e => {
   if (!e.target.closest?.(".theme-ctl")) return;
-  const m = e.target.closest("[data-m]"), c = e.target.closest("button[data-c]"), b = e.target.closest("button[data-bg]");
+  const m = e.target.closest("[data-m]"), c = e.target.closest("button[data-c]"), b = e.target.closest("button[data-bg]"), fo = e.target.closest("button[data-font]");
+  if (fo) return setFont(fo.dataset.font);
   if (m) setTheme(m.dataset.m); else if (c) setAccent(c.dataset.c); else if (b) setBg(b.dataset.bg); else if (e.target.closest(".accent-reset")) setAccent("");
 });
 // 好きな色：動かしている間も色を変え、離したら覚える
@@ -1609,6 +1628,8 @@ function cmdkAll() {
   items.push({ sec: "操作", t: dark ? "ライトモードにする" : "ダークモードにする", run: () => setTheme(dark ? "light" : "dark") });
   items.push({ sec: "操作", t: "見た目と色を変える", r: "色・背景", run: () => openTheme() });
   items.push({ sec: "操作", t: "新しい版を確かめる", r: CONFIG.version ? "いまは v" + CONFIG.version : "", run: () => { openVer(); verLoad(true); } });
+  items.push({ sec: "操作", t: "使い方を見る", r: "入れ方・操作・設定・困ったとき", run: () => openGuide() });
+  items.push({ sec: "操作", t: "文字を変える", r: "色・背景・文字", run: () => $("#theme-btn").click() });
   items.push({ sec: "操作", t: "はじめの案内をもう一度見る", r: "お知らせ・見た目・資料の確認", run: () => openWz() });
   items.push({ sec: "操作", t: "プロジェクトを追加する", run: () => { openPop(); showAdd(); } });
   items.push({ sec: "操作", t: "メモを書く", r: "6", run: () => { showTab("memo"); memoEl.focus(); } });
