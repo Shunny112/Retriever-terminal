@@ -110,7 +110,9 @@ kbd { display:inline-block; min-width:18px; text-align:center; font-family:var(-
 .sidepins button[aria-current="true"] { background:var(--sel); color:var(--text); }
 .sidepins .no { color:var(--faint); font-variant-numeric:tabular-nums; min-width:1.1em; }
 .sidepins .miss { color:var(--bad); }
-.side-foot { margin-top:auto; padding:10px 12px 14px; font-size:11.5px; color:var(--faint); line-height:2; }
+/* よく使うキー。1行に1つ、キーの列と説明の列をそろえて縦に並べる */
+.side-foot { margin-top:auto; padding:10px 12px 14px; font-size:11.5px; color:var(--faint); display:grid; grid-template-columns:auto 1fr; column-gap:10px; row-gap:6px; align-items:center; }
+.side-foot .k { display:flex; align-items:center; gap:3px; white-space:nowrap; }
 #side-open { position:fixed; top:12px; left:12px; z-index:21; }
 body.side-off .side { display:none; }
 body.side-off .main { margin-left:0; }
@@ -473,7 +475,7 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
 
 <aside class="side" aria-label="メニュー">
   <div class="side-top">
-    <p class="brand"><span>Retriever</span><button type="button" id="side-close" title="左の一覧を閉じる（¥）" aria-label="左の一覧を閉じる"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></p>
+    <p class="brand"><span>Retriever</span><button type="button" id="side-close" title="左の一覧を閉じる（⌃⌘S）" aria-label="左の一覧を閉じる"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></p>
     <button type="button" class="projbtn" id="projbtn" aria-haspopup="dialog" aria-expanded="false" title="プロジェクトを切り替える"><span class="dot on"></span><b id="ptitle">読み込んでいます</b><span class="caret">切り替え ▾</span></button>
     <div class="ppath mono" id="proj"></div>
   </div>
@@ -489,10 +491,15 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
     <div class="side-h"><span>必須の資料</span><span id="side-pins-n"></span></div>
     <ol class="sidepins" id="sidepins"></ol>
   </div>
-  <div class="side-foot"><kbd>⌘</kbd> <kbd>K</kbd> なんでも探す<br><kbd>1</kbd>〜<kbd>6</kbd> 画面　<kbd>J</kbd> <kbd>K</kbd> 次・前の資料<br><kbd>¥</kbd> この一覧を閉じる・出す</div>
+  <div class="side-foot">
+    <span class="k"><kbd>⌘</kbd><kbd>K</kbd></span><span>探す</span>
+    <span class="k"><kbd>1</kbd>〜<kbd>6</kbd></span><span>画面</span>
+    <span class="k"><kbd>J</kbd><kbd>K</kbd></span><span>次・前の資料</span>
+    <span class="k"><kbd>⌃</kbd><kbd>⌘</kbd><kbd>S</kbd></span><span>この一覧を閉じる・出す</span>
+  </div>
 </aside>
 
-<button type="button" class="btn" id="side-open" hidden title="左の一覧を出す（¥）">一覧を出す</button>
+<button type="button" class="btn" id="side-open" hidden title="左の一覧を出す（⌃⌘S）">一覧を出す</button>
 
 <div class="pop" id="projpop" role="dialog" aria-label="プロジェクトを切り替える" hidden>
   <div class="pop-h">プロジェクト</div>
@@ -512,7 +519,7 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
 </div>
 
 <main class="main">
-<div class="topbar"><button type="button" class="ab icon" id="side-btn" data-tip="左の一覧をしまう（¥）" aria-label="左の一覧をしまう・出す" aria-pressed="false"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6.5 3v10"/></svg></button><button type="button" class="searchbar" id="cmdk-open"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5l3 3"/></svg><span>画面・資料・プロジェクト・操作を探す…</span><kbd>⌘</kbd><kbd>K</kbd></button>
+<div class="topbar"><button type="button" class="ab icon" id="side-btn" data-tip="左の一覧をしまう（⌃⌘S）" aria-label="左の一覧をしまう・出す" aria-pressed="false"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6.5 3v10"/></svg></button><button type="button" class="searchbar" id="cmdk-open"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5l3 3"/></svg><span>画面・資料・プロジェクト・操作を探す…</span><kbd>⌘</kbd><kbd>K</kbd></button>
 <div class="tools">
   <button type="button" class="ab" id="term-btn" hidden data-tip="このプロジェクトのフォルダをターミナルで開く" aria-label="ターミナルで開く"><svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M7 10l3 2.5L7 15M12.5 15H17"/></svg><span id="term-l">ターミナル</span></button>
   <button type="button" class="ab icon" id="term-pick" hidden data-tip="開くアプリを選ぶ" aria-label="ターミナルのアプリを選ぶ" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
@@ -704,7 +711,7 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
      <li><span><kbd>⌘</kbd><kbd>K</kbd></span>画面・資料・プロジェクト・操作を探す</li>
      <li><span><kbd>1</kbd>〜<kbd>6</kbd></span>画面を切り替える</li>
      <li><span><kbd>J</kbd><kbd>K</kbd></span>次・前の資料</li>
-     <li><span><kbd>¥</kbd></span>左の一覧を閉じる・出す</li>
+     <li><span><kbd>⌃</kbd><kbd>⌘</kbd><kbd>S</kbd></span>左の一覧を閉じる・出す</li>
     </ul>
     <p class="wz-msg">この案内は、<kbd>⌘</kbd><kbd>K</kbd> の「はじめの案内をもう一度見る」から、いつでも見直せます。くわしい使い方は <kbd>⌘</kbd><kbd>K</kbd> の「使い方を見る」にあります。見た目と文字は、右上の丸いボタンからいつでも変えられます。</p>
    </section>
@@ -725,7 +732,7 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
   <div class="pop-foot"><button type="button" class="btn" id="ver-check">今すぐ確かめる</button></div>
 </div>
 
-<div class="cmdk" id="cmdk" hidden><div class="cmdk-box" role="dialog" aria-label="なんでも探す">
+<div class="cmdk" id="cmdk" hidden><div class="cmdk-box" role="dialog" aria-label="探す">
   <input class="cmdk-q" id="cmdk-q" placeholder="画面・資料・プロジェクト・操作を探す…" autocomplete="off" spellcheck="false" aria-label="探す">
   <ul id="cmdk-list" role="listbox" aria-label="候補"></ul>
   <div class="cmdk-foot"><span><kbd>↑</kbd><kbd>↓</kbd> 選ぶ</span><span><kbd>⏎</kbd> 開く　<kbd>esc</kbd> 閉じる</span></div>
@@ -1359,8 +1366,9 @@ termPop.addEventListener("keydown", e => { if (e.key === "Escape") { closeTermPo
 termUi();
 $("#refresh").onclick = async () => { const b = $("#refresh"), l = $("#refresh-l"); b.disabled = true; b.classList.add("spin"); l.textContent = "確かめています…"; try { await fetch("/refresh", { method: "POST" }); } catch {} setTimeout(() => { b.disabled = false; b.classList.remove("spin"); l.textContent = "確かめる"; }, 1500); };
 const SIDE_KEY = "side-off";
-// 左の一覧をしまう・出す。上の帯のいちばん左のボタン、¥ キー、⌘K から切り替える
-function setSide(off) { document.body.classList.toggle("side-off", off); $("#side-open").hidden = true; const sb = $("#side-btn"); sb.setAttribute("aria-pressed", String(off)); sb.dataset.tip = off ? "左の一覧を出す（¥）" : "左の一覧をしまう（¥）"; localStorage.setItem(SIDE_KEY, off ? "1" : ""); if (off) closePop(); }
+// 左の一覧をしまう・出す。上の帯のいちばん左のボタン、⌃⌘S（Windows・Linux は Ctrl+Shift+S）、⌘K から切り替える。
+// ¥ のようにキーボードによって無いキーは案内に出さない
+function setSide(off) { document.body.classList.toggle("side-off", off); $("#side-open").hidden = true; const sb = $("#side-btn"); sb.setAttribute("aria-pressed", String(off)); sb.dataset.tip = off ? "左の一覧を出す（⌃⌘S）" : "左の一覧をしまう（⌃⌘S）"; localStorage.setItem(SIDE_KEY, off ? "1" : ""); if (off) closePop(); }
 $("#side-btn").onclick = () => setSide(!document.body.classList.contains("side-off"));
 $("#side-close").onclick = () => { setSide(true); $("#side-btn").focus(); };
 $("#side-open").onclick = () => { setSide(false); $("#side-close").focus(); };
@@ -1615,7 +1623,7 @@ document.addEventListener("keydown", e => {
     else if (f.length && !e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
   }
 });
-// ---- なんでも探す（⌘K） ----
+// ---- 探す（⌘K） ----
 const cmdk = $("#cmdk"), cmdkQ = $("#cmdk-q"), cmdkList = $("#cmdk-list");
 window.addEventListener("retriever-language", () => { if (!cmdk.hidden) cmdkRender(); });
 let cmdkItems = [], cmdkSel = 0, cmdkBack = null;
@@ -1630,7 +1638,7 @@ function cmdkAll() {
   items.push({ sec: "操作", t: "言語", r: "日本語 / English", run: () => openTheme() });
   items.push({ sec: "操作", t: "ターミナルで開く", r: IN_APP ? "この面の右に" : termCur() ? termCur().name : "cd をコピー", run: () => openTerm() });
   items.push({ sec: "操作", t: "今すぐ確かめる", r: "git・本番・GitHub", run: () => $("#refresh").click() });
-  items.push({ sec: "操作", t: off ? "左の一覧を出す" : "左の一覧を閉じる", r: "¥", run: () => setSide(!off) });
+  items.push({ sec: "操作", t: off ? "左の一覧を出す" : "左の一覧を閉じる", r: "⌃⌘S", run: () => setSide(!off) });
   const dark = document.documentElement.dataset.theme === "dark";
   items.push({ sec: "操作", t: dark ? "ライトモードにする" : "ダークモードにする", run: () => setTheme(dark ? "light" : "dark") });
   items.push({ sec: "操作", t: "見た目と色を変える", r: "色・背景", run: () => openTheme() });
@@ -1672,6 +1680,8 @@ $("#cmdk-open").onclick = openCmdk; $("#cmdk-open2").onclick = openCmdk;
 document.addEventListener("keydown", e => {
   if (!wz.hidden) return; // はじめの案内を出している間は、ほかのキーを効かせない
   if ((e.metaKey || e.ctrlKey) && !e.altKey && (e.key === "k" || e.key === "K")) { e.preventDefault(); if (cmdk.hidden) openCmdk(); else closeCmdk(); return; }
+  // ⌃⌘S（Windows・Linux は Ctrl+Shift+S）で左の一覧をしまう・出す。アプリの中ではメニューの同じキーが受け持つので、ここでは何もしない
+  if (!IN_APP && !e.altKey && (e.key === "s" || e.key === "S") && ((e.metaKey && e.ctrlKey && !e.shiftKey) || (e.ctrlKey && e.shiftKey && !e.metaKey))) { e.preventDefault(); setSide(!document.body.classList.contains("side-off")); return; }
   if (!cmdk.hidden) return;
   if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
   if (e.key === "Escape" && !pop.hidden) { closePop(); projBtn.focus(); return; }

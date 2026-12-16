@@ -31,8 +31,10 @@ import RetrieverCore
     }
   }
 
-  /// 1〜6・J・K・¥・/ を、いま選んでいる面に渡す（入力欄で書いているときは渡さない）
+  /// 1〜6・J・K・/ を、いま選んでいる面に渡す（入力欄で書いているときは渡さない）。⌃⌘S は左の一覧をしまう・出す
   func key(_ e: NSEvent) -> Bool {
+    if e.modifierFlags.intersection([.command, .control, .option, .shift]) == [.command, .control], e.charactersIgnoringModifiers?.lowercased() == "s",
+       let m = main.activePane?.model { m.sidebar.toggle(); return true }
     if !e.modifierFlags.intersection([.command, .control, .option]).isEmpty { return false }
     guard let w = NSApp.keyWindow, !(w.firstResponder is NSTextView), let m = main.activePane?.model else { return false }
     guard let ch = e.charactersIgnoringModifiers, !ch.isEmpty else { return false }
@@ -157,7 +159,7 @@ import RetrieverCore
     item(edit, "すべてを選択", #selector(NSText.selectAll(_:)), "a")
     let view = NSMenu(title: "表示")
     item(view, "確かめる", #selector(MainController.reloadPane), "r", target: m)
-    item(view, "なんでも探す", #selector(MainController.openPalette), "k", target: m)
+    item(view, "探す", #selector(MainController.openPalette), "k", target: m)
     view.addItem(.separator())
     item(view, "次の面", #selector(MainController.nextPane), "]", target: m)
     item(view, "前の面", #selector(MainController.prevPane), "[", target: m)

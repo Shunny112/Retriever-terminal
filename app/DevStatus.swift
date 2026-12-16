@@ -680,7 +680,7 @@ final class SettingsController: NSWindowController, NSWindowDelegate, NSTextFiel
   func keys() {
     let k: [(String, String)] = [(localized("新しいタブ", "New Tab"), "⌘T"), (localized("ターミナルを右に開く", "Open Terminal on the Right"), "⌘J"), (localized("右に分ける ／ 下に分ける", "Split Right / Split Down"), "⌘D ／ ⇧⌘D"), (localized("次の面 ／ 前の面", "Next / Previous Pane"), "⌘] ／ ⌘["),
       (localized("面を広げる・戻す", "Zoom / Unzoom Pane"), "⇧⌘↩"), (localized("面を閉じる ／ タブを閉じる", "Close Pane / Close Tab"), "⌘W ／ ⇧⌘W"), (localized("タブを移る", "Switch Tabs"), "⌘1〜⌘9"), (localized("プロジェクトを選ぶ", "Choose Project"), "⌘P"),
-      (localized("フォルダを選んで開く", "Open a Folder"), "⌘O"), (localized("ブラウザで開く", "Open in Browser"), "⇧⌘O"), (localized("なんでも探す", "Search Everything"), "⌘K"), (localized("読み直す", "Reload"), "⌘R"), (localized("設定", "Settings"), "⌘,")]
+      (localized("フォルダを選んで開く", "Open a Folder"), "⌘O"), (localized("ブラウザで開く", "Open in Browser"), "⇧⌘O"), (localized("探す", "Search"), "⌘K"), (localized("読み直す", "Reload"), "⌘R"), (localized("設定", "Settings"), "⌘,")]
     group(k.map { row($0.0, nil, kbd($0.1)) })
   }
 
@@ -1299,7 +1299,7 @@ final class TabBar: NSView {
     addSubview(strip)
     left = IconButton("square.on.square", localized("プロジェクトを選ぶ（⌘P）", "Choose Project (⌘P)"), size: 13, box: 28, target: owner, action: #selector(MainController.showLauncher))
     right = [
-      IconButton("command", localized("なんでも探す（⌘K）", "Search Everything (⌘K)"), size: 13, box: 28, target: owner, action: #selector(MainController.openPalette)),
+      IconButton("command", localized("探す（⌘K）", "Search (⌘K)"), size: 13, box: 28, target: owner, action: #selector(MainController.openPalette)),
       IconButton("plus", localized("新しいタブ（⌘T）", "New Tab (⌘T)"), size: 14, box: 28, target: owner, action: #selector(MainController.newTabAction)),
     ]
     for b in [left!] + right { b.normal = Palette.sub; b.contentTintColor = Palette.sub; b.translatesAutoresizingMaskIntoConstraints = true; b.frame.size = NSSize(width: 28, height: 26); addSubview(b) }
@@ -1937,7 +1937,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     item(edit, localized("すべてを選択", "Select All"), #selector(NSText.selectAll(_:)), "a")
     let view = NSMenu(title: localized("表示", "View"))
     item(view, localized("読み直す", "Reload"), #selector(MainController.reloadPane), "r", target: m)
-    item(view, localized("なんでも探す", "Search Everything"), #selector(MainController.openPalette), "k", target: m)
+    item(view, localized("探す", "Search"), #selector(MainController.openPalette), "k", target: m)
     item(view, localized("左の一覧をしまう・出す", "Toggle Sidebar"), #selector(MainController.toggleSide), "s", [.command, .control], target: m)
     view.addItem(.separator())
     item(view, localized("次の面", "Next Pane"), #selector(MainController.nextPane), "]", target: m)

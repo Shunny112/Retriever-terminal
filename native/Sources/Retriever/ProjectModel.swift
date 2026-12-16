@@ -165,7 +165,7 @@ final class ProjectModel {
     }
   }
 
-  /// 1〜6・J・K・¥・/ のキー。使ったら true。
+  /// 1〜6・J・K・/ のキー（¥ と \ も、前からの使い方として残す）。使ったら true。
   func key(_ ch: String) -> Bool {
     if paletteOpen { return false }
     switch ch {

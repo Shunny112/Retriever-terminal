@@ -355,7 +355,7 @@ final class TabBar: NSView {
     addSubview(strip)
     left = IconButton("square.on.square", "プロジェクトを選ぶ（⌘P）", size: 13, box: 28, target: owner, action: #selector(MainController.showLauncher))
     right = [
-      IconButton("command", "なんでも探す（⌘K）", size: 13, box: 28, target: owner, action: #selector(MainController.openPalette)),
+      IconButton("command", "探す（⌘K）", size: 13, box: 28, target: owner, action: #selector(MainController.openPalette)),
       IconButton("plus", "新しいタブ（⌘T）", size: 14, box: 28, target: owner, action: #selector(MainController.newTabAction)),
     ]
     for b in [left!] + right { b.normal = Palette.sub; b.contentTintColor = Palette.sub; b.translatesAutoresizingMaskIntoConstraints = true; b.frame.size = NSSize(width: 28, height: 26); addSubview(b) }
