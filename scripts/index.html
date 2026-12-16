@@ -112,6 +112,8 @@ kbd { display:inline-block; min-width:18px; text-align:center; font-family:var(-
 .sidepins .miss { color:var(--bad); }
 /* よく使うキー。1行に1つ、キーの列と説明の列をそろえて縦に並べる */
 .side-foot { margin-top:auto; padding:10px 12px 14px; font-size:11.5px; color:var(--faint); display:grid; grid-template-columns:auto 1fr; column-gap:10px; row-gap:6px; align-items:center; }
+/* ⌘J のターミナルは Mac アプリの中だけ。ブラウザでは案内に出さない */
+:root:not([data-skin="pane"]) .app-only { display:none !important; }
 .side-foot .k { display:flex; align-items:center; gap:3px; white-space:nowrap; }
 #side-open { position:fixed; top:12px; left:12px; z-index:21; }
 body.side-off .side { display:none; }
@@ -496,6 +498,7 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
     <span class="k"><kbd>1</kbd>〜<kbd>6</kbd></span><span>画面</span>
     <span class="k"><kbd>J</kbd><kbd>K</kbd></span><span>次・前の資料</span>
     <span class="k"><kbd>⌘</kbd><kbd>B</kbd></span><span>この一覧を閉じる・出す</span>
+    <span class="k app-only"><kbd>⌘</kbd><kbd>J</kbd></span><span class="app-only">ターミナル</span>
   </div>
 </aside>
 
@@ -712,6 +715,7 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
      <li><span><kbd>1</kbd>〜<kbd>6</kbd></span>画面を切り替える</li>
      <li><span><kbd>J</kbd><kbd>K</kbd></span>次・前の資料</li>
      <li><span><kbd>⌘</kbd><kbd>B</kbd></span>左の一覧を閉じる・出す</li>
+     <li class="app-only"><span><kbd>⌘</kbd><kbd>J</kbd></span>この面の右にターミナルを開く</li>
     </ul>
     <p class="wz-msg">この案内は、<kbd>⌘</kbd><kbd>K</kbd> の「はじめの案内をもう一度見る」から、いつでも見直せます。くわしい使い方は <kbd>⌘</kbd><kbd>K</kbd> の「使い方を見る」にあります。見た目と文字は、右上の丸いボタンからいつでも変えられます。</p>
    </section>

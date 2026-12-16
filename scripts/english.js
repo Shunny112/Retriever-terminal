@@ -39,6 +39,7 @@ globalThis.retrieverEnglish = {
   "このプロジェクトのフォルダをターミナルで開く": "Open this project folder in a terminal",
   "ターミナルで開く": "Open in terminal",
   "ターミナル": "Terminal",
+  "この面の右にターミナルを開く": "Open a terminal to the right",
   "開くアプリを選ぶ": "Choose an app",
   "ターミナルのアプリを選ぶ": "Choose a terminal app",
   "git・本番・GitHub を今すぐ確かめる": "Check Git, production, and GitHub now",
