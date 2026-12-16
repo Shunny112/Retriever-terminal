@@ -58,7 +58,8 @@ kbd { display:inline-block; min-width:18px; text-align:center; font-family:var(-
 .side { position:fixed; inset:0 auto 0 0; width:var(--side); background:var(--panel); border-right:1px solid var(--line); display:flex; flex-direction:column; overflow-y:auto; z-index:10; }
 .side-top { padding:12px 10px 10px; }
 .brand { display:flex; justify-content:space-between; align-items:center; font-size:11.5px; color:var(--faint); margin:0 4px 8px; }
-.brand button { border:0; background:none; padding:2px 6px; border-radius:5px; font-size:11.5px; color:var(--faint); cursor:pointer; }
+.brand button { display:inline-grid; place-items:center; width:24px; height:24px; border:0; background:none; padding:0; border-radius:6px; color:var(--faint); cursor:pointer; }
+.brand button svg { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; }
 .brand button:hover { background:var(--hover); color:var(--text); }
 .projbtn { display:flex; align-items:center; gap:9px; width:100%; text-align:left; padding:7px 9px; border:1px solid var(--line2); border-radius:9px; background:var(--raise); cursor:pointer; }
 .projbtn:hover, .projbtn[aria-expanded="true"] { background:var(--raise2); }
@@ -351,7 +352,7 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
 
 <aside class="side" aria-label="メニュー">
   <div class="side-top">
-    <p class="brand"><span>開発の現状</span><button type="button" id="side-close" title="左の一覧をしまう（¥）">しまう</button></p>
+    <p class="brand"><span>開発の現状</span><button type="button" id="side-close" title="左の一覧を閉じる（¥）" aria-label="左の一覧を閉じる"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></p>
     <button type="button" class="projbtn" id="projbtn" aria-haspopup="dialog" aria-expanded="false" title="プロジェクトを切り替える"><span class="dot on"></span><b id="ptitle">読み込んでいます</b><span class="caret">切り替え ▾</span></button>
     <div class="ppath mono" id="proj"></div>
   </div>
@@ -367,7 +368,7 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
     <div class="side-h"><span>必須の資料</span><span id="side-pins-n"></span></div>
     <ol class="sidepins" id="sidepins"></ol>
   </div>
-  <div class="side-foot"><kbd>⌘</kbd> <kbd>K</kbd> なんでも探す<br><kbd>1</kbd>〜<kbd>6</kbd> 画面　<kbd>J</kbd> <kbd>K</kbd> 次・前の資料<br><kbd>¥</kbd> この一覧をしまう・出す</div>
+  <div class="side-foot"><kbd>⌘</kbd> <kbd>K</kbd> なんでも探す<br><kbd>1</kbd>〜<kbd>6</kbd> 画面　<kbd>J</kbd> <kbd>K</kbd> 次・前の資料<br><kbd>¥</kbd> この一覧を閉じる・出す</div>
 </aside>
 
 <button type="button" class="btn" id="side-open" hidden title="左の一覧を出す（¥）">一覧を出す</button>
@@ -1172,7 +1173,7 @@ function cmdkAll() {
   if (q) projData.candidates.forEach(c => items.push({ sec: "プロジェクト", t: c.title, s: shortPath(c.root), r: "追加して開く", run: () => openProject(c.root, true) }));
   const off = document.body.classList.contains("side-off");
   items.push({ sec: "操作", t: "今すぐ確かめる", r: "git・本番・GitHub", run: () => $("#refresh").click() });
-  items.push({ sec: "操作", t: off ? "左の一覧を出す" : "左の一覧をしまう", r: "¥", run: () => setSide(!off) });
+  items.push({ sec: "操作", t: off ? "左の一覧を出す" : "左の一覧を閉じる", r: "¥", run: () => setSide(!off) });
   const dark = document.documentElement.dataset.theme === "dark";
   items.push({ sec: "操作", t: dark ? "ライトモードにする" : "ダークモードにする", run: () => setTheme(dark ? "light" : "dark") });
   items.push({ sec: "操作", t: "プロジェクトを追加する", run: () => { openPop(); showAdd(); } });
