@@ -120,6 +120,13 @@ body.side-off .pane { max-width:1480px; }
 @keyframes spin { to { transform:rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { #refresh.spin svg { animation:none; } }
 .ab .key { display:inline-flex; gap:3px; margin-left:2px; }
+.tools { margin-left:auto; display:flex; align-items:center; gap:2px; flex:none; }
+.tools .ab { height:32px; font-size:12.5px; }
+.tools .ab.icon { width:32px; }
+.tools .ab svg { width:16px; height:16px; }
+.tools #note-btn.on::after { top:7px; right:8px; }
+/* 上の段のボタンの名札は、ボタンの下に出す */
+.tools .ab[data-tip]:hover::before { bottom:auto; top:calc(100% + 8px); }
 /* 押した場所の上に出る小さな名札 */
 .ab[data-tip]:hover::before { content:attr(data-tip); position:absolute; bottom:calc(100% + 8px); right:0; padding:4px 8px; border-radius:6px; background:var(--glass3); border:1px solid var(--line2); box-shadow:0 6px 20px var(--shadow); color:var(--text); font-size:11.5px; white-space:nowrap; pointer-events:none; }
 
@@ -383,7 +390,12 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
 </div>
 
 <main class="main">
-<div class="topbar"><button type="button" class="searchbar" id="cmdk-open"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5l3 3"/></svg><span>画面・資料・プロジェクト・操作を探す…</span><kbd>⌘</kbd><kbd>K</kbd></button></div>
+<div class="topbar"><button type="button" class="searchbar" id="cmdk-open"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5l3 3"/></svg><span>画面・資料・プロジェクト・操作を探す…</span><kbd>⌘</kbd><kbd>K</kbd></button>
+<div class="tools">
+  <button type="button" class="ab" id="refresh" data-tip="git・本番・GitHub を今すぐ確かめる" aria-label="今すぐ確かめる"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v4.5h-4.5"/></svg><span id="refresh-l">確かめる</span></button>
+  <button type="button" class="ab icon" id="note-btn" data-tip="お知らせ：オフ" aria-label="お知らせの設定" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 14 6 9"/><path d="M10 19a2 2 0 0 0 4 0"/></svg><span id="note-st" hidden>オフ</span></button>
+  <button type="button" class="ab icon" id="theme-btn" data-tip="ダークにする" aria-label="ライト・ダークを切り替える"><svg viewBox="0 0 24 24" id="theme-ico"></svg></button>
+</div></div>
 
 <section class="pane" data-pane="overview">
   <h2>概要 <small>このプロジェクトのいまの状態です。数字を押すと、くわしい画面に移ります。</small></h2>
@@ -488,10 +500,6 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
 </main>
 <div class="actionbar">
   <span class="grow"><span id="conn">接続中</span><span class="checks" title="最後に確かめた時刻"><span>手元<b id="t-local">—</b></span><span>本番<b id="t-sites">—</b></span><span>GitHub<b id="t-repos">—</b></span></span></span>
-  <button type="button" class="ab" id="refresh" data-tip="git・本番・GitHub を今すぐ確かめる" aria-label="今すぐ確かめる"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v4.5h-4.5"/></svg><span id="refresh-l">確かめる</span></button>
-  <button type="button" class="ab icon" id="note-btn" data-tip="お知らせ：オフ" aria-label="お知らせの設定" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 14 6 9"/><path d="M10 19a2 2 0 0 0 4 0"/></svg><span id="note-st" hidden>オフ</span></button>
-  <button type="button" class="ab icon" id="theme-btn" data-tip="ダークにする" aria-label="ライト・ダークを切り替える"><svg viewBox="0 0 24 24" id="theme-ico"></svg></button>
-  <span class="sep"></span>
   <button type="button" class="ab" id="cmdk-open2" aria-label="操作（⌘K）">操作<span class="key"><kbd>⌘</kbd><kbd>K</kbd></span></button>
 </div>
 <div class="pop notepop" id="notepop" role="dialog" aria-label="お知らせの設定" hidden>
@@ -1134,8 +1142,8 @@ $("#note-test").onclick = async () => {
 function openNote() {
   const r = $("#note-btn").getBoundingClientRect();
   noteUi(); notePop.hidden = false;
-  // 鈴の右端にそろえて、その上に出す
-  notePop.style.left = Math.max(12, Math.min(r.right - notePop.offsetWidth, innerWidth - notePop.offsetWidth - 12)) + "px"; notePop.style.top = "auto"; notePop.style.bottom = (innerHeight - r.top + 8) + "px"; $("#note-btn").setAttribute("aria-expanded", "true"); $("#note-on").focus();
+  // 鈴の右端にそろえて、その下に出す
+  notePop.style.left = Math.max(12, Math.min(r.right - notePop.offsetWidth, innerWidth - notePop.offsetWidth - 12)) + "px"; notePop.style.bottom = "auto"; notePop.style.top = (r.bottom + 8) + "px"; $("#note-btn").setAttribute("aria-expanded", "true"); $("#note-on").focus();
 }
 function closeNote() { notePop.hidden = true; $("#note-btn").setAttribute("aria-expanded", "false"); }
 $("#note-btn").onclick = () => notePop.hidden ? openNote() : closeNote();
