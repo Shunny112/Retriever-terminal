@@ -563,9 +563,18 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHan
       }
     } else if m.name == "retriever" {
       // 手元のサイト（127.0.0.1）の「ターミナル」ボタンから。開く場所は、この面のプロジェクト。
-      guard !isTerm, let u = url, u.scheme == "http", Pane.isLocal(u), t == "terminal" else { return }
+      // そのプロジェクトの Retriever のサーバー（server.json のポート）の画面からだけ受け付ける。手元で動いているほかのサイトからは開かない。
+      guard !isTerm, let u = url, u.scheme == "http", Pane.isLocal(u), t == "terminal", Pane.isDashboard(u, project: project) else { return }
       owner?.openTerminal(beside: self)
     }
+  }
+
+  // その URL が、そのプロジェクトで動いている Retriever のサーバーか（一度起動したプロジェクトで、ポートが server.json と同じ）
+  static func isDashboard(_ u: URL, project: String?) -> Bool {
+    guard let p = project, Backend.projects().contains(where: { $0.root == p }),
+          let d = try? Data(contentsOf: URL(fileURLWithPath: p).appendingPathComponent(".dev-status/server.json")),
+          let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let port = (j["port"] as? NSNumber)?.intValue else { return false }
+    return u.port == port
   }
 
   // ---- リンクの扱い ----
@@ -579,9 +588,12 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHan
     let u = action.request.url
     if u?.scheme == "retriever" {
       decisionHandler(.cancel)
+      // retriever:// は、アプリが自分で出しているプロジェクトの一覧（launcher）からだけ受け付ける。手元のサイトなど、ほかの画面からは動かさない。
+      guard project == nil, !isTerm, baseURL == nil, webView.url?.scheme != "http" else { return }
       if u?.host == "pick" { owner?.pickFolder(for: self) }
       if u?.host == "term" { openTerminal(Backend.home.path); owner?.focus(self) }
-      if u?.host == "open", let c = URLComponents(url: u!, resolvingAgainstBaseURL: false), let root = c.queryItems?.first(where: { $0.name == "root" })?.value { open(root) }
+      // "term:" で始まる場所は、開いていた面を戻すときだけに使う（リンクからは開かない）
+      if u?.host == "open", let c = URLComponents(url: u!, resolvingAgainstBaseURL: false), let root = c.queryItems?.first(where: { $0.name == "root" })?.value, !root.hasPrefix("term:") { open(root) }
       return
     }
     // ターミナルの面は、アプリに入っている画面（term/）だけを読む
