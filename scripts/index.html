@@ -814,6 +814,12 @@ function connect() {
   es = new EventSource("/events");
   es.addEventListener("state", e => { const first = !lastState; lastState = JSON.parse(e.data); if (first) { setSeries(lastState); if (SER.length) loadSeries(); } render(lastState); drawBars(lastState); $("#conn").textContent = "自動で更新中"; $("#conn").className = ""; });
   es.addEventListener("memo", e => onMemoEvent(JSON.parse(e.data)));
+  // サーバーが新しい版に入れ替わっていたら読み直す（メモの書きかけがあれば、先に保存してから）
+  es.addEventListener("build", async e => {
+    if (JSON.parse(e.data) === CONFIG.build) return;
+    if (memoLoaded && memoEl.value !== memoSaved) { await memoSave(); if (memoEl.value !== memoSaved) return; }
+    location.reload();
+  });
   es.addEventListener("doc", e => { const d = JSON.parse(e.data); const had = DOCS.length; DOCS = d.docs || DOCS; PINS = d.pins || PINS; pickDefault(); fillDocs(); if (!allDocs().length) return; if (!had || d.file === docCur || !/\.(md|markdown|html?)$/i.test(d.file)) loadDoc(`${fmt(d.at)} に ${d.file} が直されたので読み直しました。`); });
   es.onerror = () => { $("#conn").textContent = "サーバーと切れています（再接続を試みています）"; $("#conn").className = "off"; };
 }

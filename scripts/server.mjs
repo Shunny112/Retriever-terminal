@@ -539,7 +539,9 @@ function sendDoc(res, ext, buf, isMd, rel) {
 // ---- HTTP ----
 const TYPES = { ".html": "text/html; charset=utf-8", ".htm": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml", ".gif": "image/gif" };
 const page = fs.readFileSync(path.join(here, "index.html"), "utf8");
-const pageConfig = () => JSON.stringify({ title: TITLE, root: ROOT, dataDir: path.relative(ROOT, DATA), docsDir: path.relative(ROOT, DOCS_DIR) || ".", docs: listDocs(), pins: listPins(), catOrder: CAT_ORDER, iv: IV }).replace(/</g, "\\u003c");
+// 版の印。サーバーを新しい版に入れ替えたら、開いたままの画面が自動で読み直す（古い画面と新しいサーバーが食い違わないように）
+const BUILD = (() => { let h = 0; const src = page + fs.readFileSync(path.join(here, "server.mjs"), "utf8"); for (let i = 0; i < src.length; i++) h = (h * 31 + src.charCodeAt(i)) | 0; return (h >>> 0).toString(36); })();
+const pageConfig = () => JSON.stringify({ build: BUILD, title: TITLE, root: ROOT, dataDir: path.relative(ROOT, DATA), docsDir: path.relative(ROOT, DOCS_DIR) || ".", docs: listDocs(), pins: listPins(), catOrder: CAT_ORDER, iv: IV }).replace(/</g, "\\u003c");
 const server = http.createServer(async (req, res) => {
   // DNS rebinding 対策: Host が自分（127.0.0.1 か localhost の、このポート）でなければ何も返さない
   const host = req.headers.host || "";
@@ -562,6 +564,7 @@ const server = http.createServer(async (req, res) => {
   if (u.pathname === "/refresh" && req.method === "POST") { if (!sameSite({ headers: { ...req.headers, "x-memo": "1" } })) { res.writeHead(403); return res.end(); } loopSites(); loopRepos(); loopLocal(); res.writeHead(204); return res.end(); }
   if (u.pathname === "/events") {
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
+    res.write(`event: build\ndata: ${JSON.stringify(BUILD)}\n\n`);
     res.write(`event: state\ndata: ${JSON.stringify(publicState())}\n\n`);
     clients.add(res); const ka = setInterval(() => res.write(": ka\n\n"), 25000);
     req.on("close", () => { clients.delete(res); clearInterval(ka); });
