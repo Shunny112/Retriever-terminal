@@ -456,10 +456,25 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
 </main>
 <div class="actionbar">
   <span id="conn">接続中</span><span class="grow"><span class="checks">確かめた時刻　手元 <span id="t-local">—</span>・本番 <span id="t-sites">—</span>・GitHub <span id="t-repos">—</span></span></span>
+  <button type="button" class="btn" id="note-btn" aria-haspopup="dialog" aria-expanded="false">お知らせ <span id="note-st" class="sub">オフ</span></button>
   <button type="button" class="btn" id="refresh">今すぐ確かめる</button>
   <span class="sep"></span>
   <button type="button" class="btn" id="cmdk-open2">操作 <kbd>⌘</kbd><kbd>K</kbd></button>
 </div>
+<div class="pop notepop" id="notepop" role="dialog" aria-label="お知らせの設定" hidden>
+  <div class="pop-h">お知らせ<small>このページを見ていないときに、デスクトップに出します</small></div>
+  <label><input type="checkbox" id="note-on"> <b>お知らせを受け取る</b></label>
+  <div id="note-kinds">
+    <label><input type="checkbox" data-k="ai"> AI（Claude Code・Codex）の作業が終わったとき</label>
+    <label><input type="checkbox" data-k="sites"> 本番が応答しなくなった・戻った・版が変わったとき</label>
+    <label><input type="checkbox" data-k="github"> PR が出た・マージされた・既定ブランチが進んだとき</label>
+    <label><input type="checkbox" data-k="local"> 手元で新しいコミットができた・ブランチが変わったとき</label>
+    <label><input type="checkbox" data-k="docs"> 資料が直されたとき</label>
+  </div>
+  <p class="note-msg" id="note-msg"></p>
+  <div class="pop-foot"><button type="button" class="btn" id="note-test">試しに1件出す</button></div>
+</div>
+
 <div class="cmdk" id="cmdk" hidden><div class="cmdk-box" role="dialog" aria-label="なんでも探す">
   <input class="cmdk-q" id="cmdk-q" placeholder="画面・資料・プロジェクト・操作を探す…" autocomplete="off" spellcheck="false" aria-label="探す">
   <ul id="cmdk-list" role="listbox" aria-label="候補"></ul>
@@ -603,6 +618,7 @@ const agentName = a => AGENT[a.agent] + (a.sub ? "（サブエージェント）
 function sessState(s) { if (s.state === "idle") return ["指示待ち", "sub"]; return secs(s.lastAt) < 90 ? ["作業中", "ok"] : ["動きなし（" + ago(s.lastAt) + "から）", "sub"]; }
 function renderActivity(st) {
   const a = st.activity; if (!a) return;
+  if (typeof noteAi === "function" && a.on.agents) noteAi(a);
   hide("#sec-act", !a.on.files && !a.on.agents);
   const lastAi = a.actions[0]?.at || "", working = a.sessions.some(s => s.state !== "idle" && secs(s.lastAt) < 90);
   const last = [a.lastSave, lastAi].filter(Boolean).sort().pop() || "", idle = secs(last);
@@ -717,6 +733,7 @@ function render(st) {
   const known = new Set(seenEvents || []);
   $("#events").innerHTML = st.events.length ? st.events.map(e => `<li class="${!first && !known.has(e.at + e.text) ? "new" : ""}"><time>${fmt(e.at)}</time><span>${esc(e.text)}</span></li>`).join("")
     : `<li class="empty">まだ変化はありません。コミット、ブランチの切り替え、PR の作成やマージ、本番の版の変更があると、ここに出ます。</li>`;
+  if (!first) st.events.filter(e => !known.has(e.at + e.text)).slice(0, 3).forEach(e => { const k = eventKind(e.text); if (k) notify(k, CONFIG.title, e.text, "ev|" + e.at + e.text); });
   seenEvents = st.events.map(e => e.at + e.text);
 }
 
@@ -1014,6 +1031,8 @@ function connect() {
   });
   es.addEventListener("doc", e => {
     const d = JSON.parse(e.data), had = DOCS.length, prev = docCur;
+    const dt = (d.pins || PINS).find(x => x.f === d.file)?.title || (d.docs || DOCS).find(x => x.f === d.file)?.title || d.file;
+    if (/\.(md|markdown|html?)$|^pin:/i.test(d.file)) notify("docs", `${CONFIG.title}：資料が直されました`, dt, "doc|" + d.file + "|" + d.at);
     DOCS = d.docs || DOCS; PINS = d.pins || PINS; pickDefault(); fillDocs();
     if (!allDocs().length) return;
     // 表示中の資料が消えたときは、選び直した資料を開く
@@ -1030,6 +1049,59 @@ function setSide(off) { document.body.classList.toggle("side-off", off); $("#sid
 $("#side-close").onclick = () => { setSide(true); $("#side-open").focus(); };
 $("#side-open").onclick = () => { setSide(false); $("#side-close").focus(); };
 setSide(localStorage.getItem(SIDE_KEY) === "1");
+// ---- お知らせ（デスクトップ通知） ----
+// ブラウザの通知を使う。同じ知らせは tag で1つにまとまるので、タブを2つ開いていても二重に出ない。
+const NOTE_KEY = "notify:" + CONFIG.root, canNote = "Notification" in window;
+let noteCfg = Object.assign({ on: false, ai: true, sites: true, github: true, local: false, docs: false }, JSON.parse(localStorage.getItem(NOTE_KEY) || "{}"));
+const notePop = $("#notepop");
+function noteUi() {
+  const perm = canNote ? Notification.permission : "unsupported", live = noteCfg.on && perm === "granted";
+  $("#note-on").checked = noteCfg.on && perm !== "denied";
+  notePop.querySelectorAll("[data-k]").forEach(c => { c.checked = !!noteCfg[c.dataset.k]; c.disabled = !live; });
+  $("#note-st").textContent = live ? "オン" : "オフ";
+  $("#note-btn").classList.toggle("on", live);
+  const m = $("#note-msg");
+  m.className = "note-msg" + (perm === "denied" || perm === "unsupported" ? " ng" : "");
+  m.textContent = perm === "unsupported" ? "このブラウザはお知らせに対応していません。"
+    : perm === "denied" ? "ブラウザでお知らせが止められています。アドレス欄の左の印から、このページのお知らせを「許可」にしてください。"
+    : live ? "Mac で出ないときは、システム設定 → 通知 で、使っているブラウザの通知を許可してください。" : "";
+}
+function noteSave() { localStorage.setItem(NOTE_KEY, JSON.stringify(noteCfg)); noteUi(); }
+function notify(kind, title, body, tag, always) {
+  if (!canNote || Notification.permission !== "granted" || (!always && (!noteCfg.on || !noteCfg[kind]))) return;
+  if (!always && document.visibilityState === "visible" && document.hasFocus()) return; // 見ているときは出さない
+  try { const n = new Notification(title, { body, tag: CONFIG.root + "|" + (tag || title + body) }); n.onclick = () => { window.focus(); n.close(); }; } catch {}
+}
+$("#note-on").onchange = async e => {
+  noteCfg.on = e.target.checked;
+  if (noteCfg.on && canNote && Notification.permission === "default") { try { await Notification.requestPermission(); } catch {} }
+  noteSave();
+};
+notePop.querySelectorAll("[data-k]").forEach(c => c.onchange = () => { noteCfg[c.dataset.k] = c.checked; noteSave(); });
+$("#note-test").onclick = async () => {
+  if (canNote && Notification.permission === "default") { try { await Notification.requestPermission(); } catch {} }
+  notify("", `${CONFIG.title}：お知らせの試し`, "このようにデスクトップに出ます。", "test", true); noteUi();
+};
+function openNote() {
+  const r = $("#note-btn").getBoundingClientRect();
+  notePop.style.left = Math.max(12, Math.min(r.left, innerWidth - 452)) + "px"; notePop.style.top = "auto"; notePop.style.bottom = (innerHeight - r.top + 8) + "px";
+  noteUi(); notePop.hidden = false; $("#note-btn").setAttribute("aria-expanded", "true"); $("#note-on").focus();
+}
+function closeNote() { notePop.hidden = true; $("#note-btn").setAttribute("aria-expanded", "false"); }
+$("#note-btn").onclick = () => notePop.hidden ? openNote() : closeNote();
+document.addEventListener("pointerdown", e => { if (!notePop.hidden && !notePop.contains(e.target) && !$("#note-btn").contains(e.target)) closeNote(); });
+// 変化の記録の文から、どの種類の知らせかを決める
+const eventKind = t => /応答|Access|の版が変わりました/.test(t) ? "sites" : /PR #|が進みました/.test(t) ? "github" : /コミット|作業ブランチ/.test(t) ? "local" : "";
+// AI のセッションが「作業中」から「指示待ち」に変わったら知らせる
+let aiPrev = null;
+function noteAi(a) {
+  const cur = {};
+  for (const s of a.sessions || []) cur[s.agent + s.id] = { busy: s.state !== "idle", s };
+  if (aiPrev) for (const [k, v] of Object.entries(cur)) if (aiPrev[k]?.busy && !v.busy)
+    notify("ai", `${CONFIG.title}：${agentName(v.s)} の作業が終わりました`, `最後にしていたこと：${aiPrev[k].s.lastText || "—"}`, "ai|" + k + "|" + v.s.lastAt);
+  aiPrev = cur;
+}
+noteUi();
 // ---- なんでも探す（⌘K） ----
 const cmdk = $("#cmdk"), cmdkQ = $("#cmdk-q"), cmdkList = $("#cmdk-list");
 let cmdkItems = [], cmdkSel = 0, cmdkBack = null;
@@ -1079,6 +1151,7 @@ document.addEventListener("keydown", e => {
   if (!cmdk.hidden) return;
   if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
   if (e.key === "Escape" && !pop.hidden) { closePop(); projBtn.focus(); return; }
+  if (e.key === "Escape" && !notePop.hidden) { closeNote(); $("#note-btn").focus(); return; }
   const t = e.target;
   if (t.closest && t.closest("input, textarea, select, [contenteditable]")) { if (e.key === "Escape" && t.id === "docq") t.blur(); return; }
   const tabs = [...document.querySelectorAll(".tabs button")];
