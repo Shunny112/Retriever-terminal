@@ -921,6 +921,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     main.placeLights()
     NSApp.activate(ignoringOtherApps: true)
     monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] e in self?.main.clicked(e); return e }
+    // はじめて開いたときだけ、Dock に置いておくかを聞く
+    if !UserDefaults.standard.bool(forKey: "dockAsked") && canPin && !inDock {
+      DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { self.askDock() }
+    }
+  }
+
+  // ---- Dock ----
+  // アプリケーションフォルダに入っているときだけ置ける（ダウンロードしたままの場所だと、あとで消えてしまうため）
+  var canPin: Bool {
+    let p = Bundle.main.bundlePath
+    return p.hasPrefix("/Applications/") || p.hasPrefix(Backend.home.path + "/Applications/")
+  }
+  var inDock: Bool {
+    let out = (try? Backend.shell("defaults read com.apple.dock persistent-apps", [])) ?? ""
+    let name = Bundle.main.bundleURL.lastPathComponent
+    return out.contains(name) || out.contains(name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? name)
+  }
+  func askDock() {
+    UserDefaults.standard.set(true, forKey: "dockAsked")
+    guard let w = main.window else { return }
+    let a = NSAlert()
+    a.messageText = "Retriever を Dock に置いておきますか？"
+    a.informativeText = "Dock に置くと、アプリを閉じたあとも Dock から開けます。追加すると、Dock が一瞬消えて戻ります。あとからでも「Retriever」メニューの「Dock に追加」で置けます。"
+    a.addButton(withTitle: "Dock に追加"); a.addButton(withTitle: "あとで")
+    a.beginSheetModal(for: w) { r in if r == .alertFirstButtonReturn { self.pinToDock() } }
+  }
+  @objc func pinToDockMenu() {
+    if !canPin { return message("アプリケーションフォルダに入れてから追加してください。", "Retriever.app を「アプリケーション」フォルダに移してから、もう一度選んでください。") }
+    if inDock { return message("もう Dock に入っています。", "") }
+    pinToDock()
+  }
+  func pinToDock() {
+    let url = Bundle.main.bundleURL.absoluteString
+    let tile = "<dict><key>tile-data</key><dict><key>file-data</key><dict><key>_CFURLString</key><string>$0</string><key>_CFURLStringType</key><integer>15</integer></dict></dict></dict>"
+    do { try Backend.shell("defaults write com.apple.dock persistent-apps -array-add \"\(tile)\" && killall Dock", [url]) }
+    catch { message("Dock に追加できませんでした。", "Dock の Retriever を右クリックして「オプション」→「Dock に追加」を選んでください。") }
+  }
+  func message(_ title: String, _ text: String) {
+    let a = NSAlert(); a.messageText = title; a.informativeText = text
+    if let w = main.window { a.beginSheetModal(for: w) } else { a.runModal() }
   }
 
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
@@ -934,6 +974,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     let app = NSMenu()
     item(app, "Retriever について", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), "")
+    item(app, "Dock に追加", #selector(pinToDockMenu), "", target: self)
     app.addItem(.separator())
     item(app, "Retriever を隠す", #selector(NSApplication.hide(_:)), "h")
     item(app, "ほかを隠す", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option])
