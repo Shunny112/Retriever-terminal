@@ -22,4 +22,9 @@ echo "$TARGETS" | awk '!seen[$0]++' | while IFS= read -r BASE; do
   cp -R "$SRC/SKILL.md" "$SRC/README.md" "$SRC/scripts" "$DEST/"
   echo "入れました: ${DEST}"
 done
-echo "Claude Code・Codex を開き直すと使えます。"
+echo ""
+echo "Claude Code・Codex を開き直すと使えます。「状況サイトを開いて」と頼んでください。"
+echo "AI を使わずに起動するときは、プロジェクトのフォルダで次を実行します:"
+echo "  sh $HOME/.agents/skills/$NAME/scripts/start.sh"
+echo "止めるとき:"
+echo "  sh $HOME/.agents/skills/$NAME/scripts/stop.sh"

@@ -18,7 +18,7 @@
 
 ## 必要なもの
 
-- Node.js 20 以上（macOS / Linux。Windows は `node scripts/server.mjs --project <フォルダ>` で直接起動します）
+- Node.js 20 以上（macOS / Linux。Windows では `node scripts/server.mjs --project プロジェクトのフォルダ` で直接起動します）
 - git
 - GitHub の欄を出すなら `gh`（`gh auth login` 済み）
 
@@ -52,12 +52,19 @@ sh install.sh
 
 初めて使うプロジェクトでは、AI がプロジェクトの中身（git、README、docs/）を見て、設定 `.dev-status/config.json` を作ります。そのとき、必須にする資料（設計書、構成、引き継ぎなど）をどれにするかを聞いてきます。あとから画面の「☆ 必須にする」で足すこともできます。そのあとサイトを起動して、URL を教えてくれます（例: http://127.0.0.1:8160/）。
 
-AI を使わずに、自分のターミナルから直接起動することもできます。
+AI を使わずに、自分のターミナルから直接起動することもできます。プロジェクトのフォルダに移ってから、次をそのまま貼り付けて実行します。起動するとブラウザが開きます。
 
 ```sh
-sh <スキルを入れた場所>/scripts/start.sh   # 今いるプロジェクトで起動（例: ~/.claude/skills/dev-status-site）
-sh <スキルを入れた場所>/scripts/stop.sh    # 止める
+sh ~/.agents/skills/dev-status-site/scripts/start.sh
 ```
+
+止めるときは次を実行します。
+
+```sh
+sh ~/.agents/skills/dev-status-site/scripts/stop.sh
+```
+
+プロジェクトのフォルダに移らずに、場所を後ろに付けて起動することもできます（例: `sh ~/.agents/skills/dev-status-site/scripts/start.sh ~/Documents/my-app`）。`install.sh` はどの環境でも `~/.agents/skills` に入れるので、このコマンドは Claude Code だけ・Codex だけを使っている人でも同じです。
 
 プロジェクトを切り替えるときは、画面の上の「プロジェクト」から選びます。止まっているプロジェクトは、選ぶとその場で起動します。一度起動したプロジェクトが一覧に載ります（一覧は `~/.dev-status/projects.json`）。最近 Claude Code・Codex で作業したフォルダも候補に出るので、選ぶだけで追加できます。
 
