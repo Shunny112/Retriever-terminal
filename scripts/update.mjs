@@ -83,7 +83,7 @@ export function createUpdater({ skillDir, regDir, autoOn, log }) {
       try {
         const ver = await install(tag);
         status.current = readVersion(skillDir) || ver; status.updatedTo = ver;
-        log(`開発の現状を v${ver} に更新しました。`, ver);
+        log(`Retriever を v${ver} に更新しました。`, ver);
       } finally { unlock(); }
     } catch (e) { status.error = e.message; console.error("更新できませんでした: " + e.message); }
     finally { status.busy = false; }

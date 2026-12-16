@@ -1,6 +1,6 @@
 #!/bin/sh
-# 「開発の現状」の Mac アプリを組み立てる。使い方（このリポジトリのフォルダで）:
-#   sh app/build.sh             app/dist/開発の現状.app と app/dist/DevStatus-mac.zip を作る
+# Retriever（開発の現状）の Mac アプリを組み立てる。使い方（このリポジトリのフォルダで）:
+#   sh app/build.sh             app/dist/Retriever.app と app/dist/Retriever-mac.zip を作る
 #   sh app/build.sh --install   作ったアプリを「アプリケーション」フォルダに入れる
 # 署名: 「Developer ID Application」の証明書があればそれで署名する（ほかの人に配れる形）。無ければ、このパソコンだけで使える署名にする。
 # 公証: Developer ID で署名し、NOTARY_PROFILE（xcrun notarytool store-credentials で付けた名前）を渡すと、Apple の公証を通す。
@@ -8,7 +8,7 @@
 # 要るもの: Xcode か Command Line Tools（swiftc）
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(dirname "$HERE")
-OUT="$HERE/dist"; APP="$OUT/開発の現状.app"
+OUT="$HERE/dist"; APP="$OUT/Retriever.app"
 VER=$(cat "$ROOT/VERSION" 2>/dev/null || echo 0.0.0)
 command -v swiftc >/dev/null || { echo "swiftc がありません。Xcode か Command Line Tools（xcode-select --install）を入れてください。" >&2; exit 1; }
 
@@ -45,9 +45,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleIdentifier</key><string>io.github.shunny112.dev-status</string>
-  <key>CFBundleName</key><string>開発の現状</string>
-  <key>CFBundleDisplayName</key><string>開発の現状</string>
+  <key>CFBundleIdentifier</key><string>io.github.shunny112.retriever</string>
+  <key>CFBundleName</key><string>Retriever</string>
+  <key>CFBundleDisplayName</key><string>Retriever</string>
   <key>CFBundleExecutable</key><string>DevStatus</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -80,12 +80,13 @@ if [ -n "$ID" ] && [ -n "${NOTARY_PROFILE:-}" ]; then
   xcrun notarytool submit "$TMP/notarize.zip" --keychain-profile "$NOTARY_PROFILE" --wait
   xcrun stapler staple "$APP"
 fi
-rm -f "$OUT/DevStatus-mac.zip"; ditto -c -k --keepParent "$APP" "$OUT/DevStatus-mac.zip"
+rm -f "$OUT/Retriever-mac.zip"; ditto -c -k --keepParent "$APP" "$OUT/Retriever-mac.zip"
 echo "できました: $APP"
-echo "配る用の zip: $OUT/DevStatus-mac.zip"
+echo "配る用の zip: $OUT/Retriever-mac.zip"
 
 if [ "${1:-}" = "--install" ]; then
   DEST=/Applications; [ -w "$DEST" ] || { DEST="$HOME/Applications"; mkdir -p "$DEST"; }
-  rm -rf "$DEST/開発の現状.app"; ditto "$APP" "$DEST/開発の現状.app"
-  echo "入れました: $DEST/開発の現状.app"
+  rm -rf "$DEST/開発の現状.app"  # 前の名前で入れていたもの
+  rm -rf "$DEST/Retriever.app"; ditto "$APP" "$DEST/Retriever.app"
+  echo "入れました: $DEST/Retriever.app"
 fi

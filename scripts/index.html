@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>開発の現状（ローカル）</title>
+<title>Retriever</title>
 <script>window.PREFS=/*PREFS*/{};(function(){var d=document.documentElement,m=PREFS.theme||"light",a=PREFS.accent;d.dataset.theme=m==="system"?(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"):(m==="dark"?"dark":"light");if(/^#[0-9a-f]{6}$/i.test(a||""))d.style.setProperty("--accent",a);var B={paper:"#d9a441",sky:"#3b82f6",leaf:"#2fa36b",fuji:"#8b5cf6",sakura:"#e0559b"},t=B[PREFS.bg]||(/^#[0-9a-f]{6}$/i.test(PREFS.bg||"")?PREFS.bg:"");if(t){d.dataset.bg="1";d.style.setProperty("--tint",t);}})();</script>
 <style>
 /* 暗い地に細い線。選んでいる行は少し明るい地にする。キーの印は小さな角丸の札。 */
@@ -435,7 +435,7 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
 
 <aside class="side" aria-label="メニュー">
   <div class="side-top">
-    <p class="brand"><span>開発の現状</span><button type="button" id="side-close" title="左の一覧を閉じる（¥）" aria-label="左の一覧を閉じる"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></p>
+    <p class="brand"><span>Retriever</span><button type="button" id="side-close" title="左の一覧を閉じる（¥）" aria-label="左の一覧を閉じる"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></p>
     <button type="button" class="projbtn" id="projbtn" aria-haspopup="dialog" aria-expanded="false" title="プロジェクトを切り替える"><span class="dot on"></span><b id="ptitle">読み込んでいます</b><span class="caret">切り替え ▾</span></button>
     <div class="ppath mono" id="proj"></div>
   </div>
@@ -612,7 +612,7 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
   <div class="wz-main">
    <section data-s="0">
     <p class="wz-kicker">はじめの案内</p>
-    <h1 id="wz-title">開発の現状へようこそ</h1>
+    <h1 id="wz-title">Retriever へようこそ</h1>
     <p class="wz-lead"><b id="wz-proj"></b> の開発の様子を、この画面で自動で更新しながら見られます。はじめに、お知らせと見た目を決めて、資料がそろっているかを確かめます。あとからいつでも変えられます。</p>
     <ul class="wz-list">
      <li><b>手元の作業</b><span>ブランチ・コミットしていない変更・AI（Claude Code・Codex）の動き</span></li>
@@ -672,7 +672,7 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
 </div>
 
 <div class="pop verpop" id="verpop" role="dialog" aria-label="版と自動の更新" hidden>
-  <div class="pop-h">開発の現状 <span id="ver-cur"></span></div>
+  <div class="pop-h">Retriever <span id="ver-cur"></span></div>
   <p class="ver-msg" id="ver-msg"></p>
   <label class="ver-auto"><input type="checkbox" id="ver-auto"> <span><b>自動で更新する</b><small>リリースされた版が出たら、自動で入れ直します。</small></span></label>
   <div class="pop-foot"><button type="button" class="btn" id="ver-check">今すぐ確かめる</button></div>
@@ -790,7 +790,7 @@ $("#fsb-up").onclick = e => browse(e.currentTarget.dataset.p);
 $("#fsb-home").onclick = e => browse(e.currentTarget.dataset.p);
 $("#fsb-use").onclick = () => { if (fsbCur) { $("#proj-path").value = fsbCur; openProject(fsbCur, true); } };
 loadProjects(); setInterval(loadProjects, 15000); window.addEventListener("focus", loadProjects);
-document.title = `${CONFIG.title} 開発の現状（ローカル）`;
+document.title = `${CONFIG.title} — Retriever`;
 // 変更中のファイル。最初の6行だけを出し、残りは開いて見る
 const fileRow = f => `<tr><td class="mono">${esc(f.path)} <span class="tag">${esc(f.st)}</span></td><td class="num">${f.add == null ? "—" : `<span class="plus">+${f.add}</span> <span class="minus">−${f.del}</span>`}</td><td class="sub nowrap">${f.at ? ago2(f.at) : "—"}</td></tr>`;
 function fileTable(files, total) {

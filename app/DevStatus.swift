@@ -1,4 +1,4 @@
-// 「開発の現状」の Mac アプリ。
+// Retriever（開発の現状）の Mac アプリ。
 // 中身はこれまでと同じローカルのサイト（scripts/server.mjs）で、このアプリはそれを起動して自分のウィンドウに出すだけ。
 // - 起動すると、最後に開いたプロジェクトのサーバーを起動して（動いていればそのまま）、ウィンドウに出す
 // - スキルがまだ入っていなければ、アプリの中に入れてあるスキルを入れる（install.sh）
@@ -25,7 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     web.setValue(false, forKey: "drawsBackground")
     window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1320, height: 860),
                       styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-    window.title = "開発の現状"
+    window.title = "Retriever"
     window.minSize = NSSize(width: 720, height: 480)
     window.contentView = web
     window.center()
@@ -55,7 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
       }
       DispatchQueue.main.async {
         self.currentURL = url
-        self.window.title = "開発の現状 — " + URL(fileURLWithPath: proj).lastPathComponent
+        self.window.title = "Retriever — " + URL(fileURLWithPath: proj).lastPathComponent
         self.web.load(URLRequest(url: url))
       }
     } catch let f as Failure {
@@ -179,7 +179,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     if let u = webView.url, isLocal(u), u.scheme == "http" { currentURL = URL(string: "\(u.scheme!)://\(u.host!):\(u.port ?? 80)/") }
     // ウィンドウの題に、プロジェクトの名前を出す（画面の中でプロジェクトを切り替えたときも変わる）
     webView.evaluateJavaScript("typeof CONFIG === 'object' && CONFIG.title ? CONFIG.title : ''") { r, _ in
-      if let t = r as? String, !t.isEmpty { self.window.title = "開発の現状 — " + t }
+      if let t = r as? String, !t.isEmpty { self.window.title = "Retriever — " + t }
     }
   }
 
@@ -194,12 +194,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
       let i = NSMenuItem(title: title, action: sel, keyEquivalent: key); i.keyEquivalentModifierMask = mods; if let t = target { i.target = t }; m.addItem(i)
     }
     let app = NSMenu()
-    item(app, "開発の現状について", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), "")
+    item(app, "Retriever について", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), "")
     app.addItem(.separator())
-    item(app, "開発の現状を隠す", #selector(NSApplication.hide(_:)), "h")
+    item(app, "Retriever を隠す", #selector(NSApplication.hide(_:)), "h")
     item(app, "ほかを隠す", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option])
     app.addItem(.separator())
-    item(app, "開発の現状を終了", #selector(NSApplication.terminate(_:)), "q")
+    item(app, "Retriever を終了", #selector(NSApplication.terminate(_:)), "q")
     let file = NSMenu(title: "ファイル")
     item(file, "ほかのプロジェクトのフォルダを開く…", #selector(openOther), "o", target: self)
     item(file, "ブラウザで開く", #selector(openInBrowser), "o", [.command, .shift], target: self)
@@ -219,7 +219,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     let win = NSMenu(title: "ウインドウ")
     item(win, "しまう", #selector(NSWindow.performMiniaturize(_:)), "m")
     item(win, "拡大／縮小", #selector(NSWindow.performZoom(_:)), "")
-    for (title, m) in [("開発の現状", app), ("ファイル", file), ("編集", edit), ("表示", view), ("ウインドウ", win)] {
+    for (title, m) in [("Retriever", app), ("ファイル", file), ("編集", edit), ("表示", view), ("ウインドウ", win)] {
       let top = NSMenuItem(title: title, action: nil, keyEquivalent: ""); top.submenu = m; main.addItem(top)
     }
     NSApp.mainMenu = main
