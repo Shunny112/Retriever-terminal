@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<!-- Retriever の Mac アプリの「ターミナルの面」。文字の表示は xterm.js（vendor/）で、シェルはアプリ（Swift）が動かす。
+     やり取りはアプリとこの画面の間だけで、Web サーバーは通らない。
+     この画面 → アプリ: window.webkit.messageHandlers.term.postMessage({ t: "ready" | "in" | "bin" | "size" | "title" | "link", ... })
+     アプリ → この画面: T.out(base64), T.exit(code), T.focus() -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'">
+<link rel="stylesheet" href="vendor/xterm.css">
+<style>
+  html, body { margin:0; height:100%; background:transparent; overflow:hidden; }
+  #t { position:absolute; inset:6px 4px 4px 12px; }
+  .xterm .xterm-viewport { background:transparent !important; }
+  .xterm-viewport::-webkit-scrollbar { width:8px; }
+  .xterm-viewport::-webkit-scrollbar-thumb { background:rgba(255,255,255,.14); border-radius:4px; }
+</style>
+<script src="vendor/xterm.js"></script>
+<script src="vendor/addon-fit.js"></script>
+<script src="vendor/addon-unicode11.js"></script>
+<script src="vendor/addon-web-links.js"></script>
+</head><body><div id="t"></div>
+<script>
+const send = m => { try { window.webkit.messageHandlers.term.postMessage(m); } catch {} };
+const term = new Terminal({
+  allowTransparency: true, allowProposedApi: true,
+  fontFamily: '"SF Mono", Menlo, Monaco, "Hiragino Sans", monospace', fontSize: 12.5, lineHeight: 1.15,
+  cursorBlink: true, scrollback: 10000, macOptionClickForcesSelection: true,
+  theme: {
+    background: "rgba(0,0,0,0)", foreground: "#e4e3e8", cursor: "#e4e3e8", cursorAccent: "#191d27",
+    selectionBackground: "rgba(110,160,255,.35)",
+    black: "#2a2e3a", red: "#ff6b6b", green: "#48c369", yellow: "#e5c07b", blue: "#61afef", magenta: "#c678dd", cyan: "#56b6c2", white: "#c8ccd4",
+    brightBlack: "#6f6d78", brightRed: "#ff8787", brightGreen: "#6bd98a", brightYellow: "#f0d398", brightBlue: "#82c0ff", brightMagenta: "#d79aea", brightCyan: "#7fd0da", brightWhite: "#ffffff",
+  },
+});
+const fit = new FitAddon.FitAddon();
+term.loadAddon(fit);
+term.loadAddon(new Unicode11Addon.Unicode11Addon()); term.unicode.activeVersion = "11";
+// URL を ⌘ を押しながらクリックすると、いつものブラウザで開く（アプリ側で http/https だけ通す）
+term.loadAddon(new WebLinksAddon.WebLinksAddon((e, uri) => { if (e.metaKey) send({ t: "link", u: uri }); }));
+term.open(document.getElementById("t"));
+fit.fit();
+
+term.onData(d => send({ t: "in", d }));
+term.onBinary(d => send({ t: "bin", d }));
+term.onResize(({ cols, rows }) => send({ t: "size", cols, rows }));
+term.onTitleChange(s => send({ t: "title", s: String(s).slice(0, 200) }));
+let fitTimer = 0;
+new ResizeObserver(() => { clearTimeout(fitTimer); fitTimer = setTimeout(() => { try { fit.fit(); } catch {} }, 30); }).observe(document.getElementById("t"));
+
+let ended = false;
+const dec = b64 => { const s = atob(b64), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; };
+window.T = {
+  out(b64) { term.write(dec(b64)); },
+  exit(code) {
+    if (ended) return; ended = true;
+    term.write(`\r\n\x1b[2m[シェルが終わりました${code ? `（終了コード ${code}）` : ""}。⌘W でこの面を閉じます]\x1b[0m\r\n`);
+  },
+  focus() { term.focus(); },
+};
+send({ t: "ready", cols: term.cols, rows: term.rows });
+term.focus();
+</script>
+</body></html>

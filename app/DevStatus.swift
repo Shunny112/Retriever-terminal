@@ -114,6 +114,106 @@ enum Backend {
   }
 }
 
+// ---- ターミナルの面で動かすシェル ----
+// 疑似端末（forkpty）の上で、ログインシェル（いつも使っているシェル）を動かす。
+// 出力は onOutput で、終わったら onExit で知らせる（どちらもメインスレッド）。入力・大きさの変更は write・resize で送る。
+final class Shell {
+  let pid: pid_t
+  private let fd: Int32
+  private let q = DispatchQueue(label: "retriever.shell")
+  private var src: DispatchSourceRead?
+  private var closed = false   // q の上でだけ読み書きする
+  var onOutput: ((Data) -> Void)?
+  var onExit: ((Int32) -> Void)?
+
+  static func loginShell() -> String {
+    if let pw = getpwuid(getuid()), let s = pw.pointee.pw_shell, case let p = String(cString: s), FileManager.default.isExecutableFile(atPath: p) { return p }
+    return "/bin/zsh"
+  }
+
+  init?(dir: String, cols: Int, rows: Int) {
+    let shell = Shell.loginShell()
+    var env = ProcessInfo.processInfo.environment
+    for k in ["TERM_SESSION_ID", "TERM_PROGRAM_VERSION", "ITERM_SESSION_ID", "OLDPWD"] { env.removeValue(forKey: k) }
+    env["TERM"] = "xterm-256color"; env["COLORTERM"] = "truecolor"; env["TERM_PROGRAM"] = "Retriever"; env["PWD"] = dir
+    if (env["LANG"] ?? "").isEmpty { env["LANG"] = "ja_JP.UTF-8" }
+    // fork のあとは C の関数だけを使う（Swift の文字列や配列はここで用意しておく）
+    let cPath = strdup(shell), cDir = strdup(dir)
+    let cArgs: [UnsafeMutablePointer<CChar>?] = [strdup("-" + URL(fileURLWithPath: shell).lastPathComponent), nil]  // 先頭の - でログインシェルになる
+    let cEnv: [UnsafeMutablePointer<CChar>?] = env.map { strdup("\($0.key)=\($0.value)") } + [nil]
+    defer { free(cPath); free(cDir); cArgs.forEach { free($0) }; cEnv.forEach { free($0) } }
+    var ws = winsize(ws_row: UInt16(max(2, min(rows, 1000))), ws_col: UInt16(max(2, min(cols, 1000))), ws_xpixel: 0, ws_ypixel: 0)
+    var master: Int32 = -1
+    let p = forkpty(&master, nil, nil, &ws)
+    if p == 0 { _ = chdir(cDir); execve(cPath, cArgs, cEnv); _exit(127) }
+    if p < 0 { return nil }
+    pid = p; fd = master
+    _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
+    _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
+    let s = DispatchSource.makeReadSource(fileDescriptor: fd, queue: q)
+    s.setEventHandler { [weak self, fd] in
+      var buf = [UInt8](repeating: 0, count: 65536)
+      let n = read(fd, &buf, buf.count)
+      if n > 0 { let d = Data(buf[0..<n]); DispatchQueue.main.async { self?.onOutput?(d) } }
+      else if n == 0 || (errno != EAGAIN && errno != EINTR) { self?.src?.cancel() }
+    }
+    s.setCancelHandler { [weak self, fd, pid] in
+      self?.closed = true
+      close(fd)
+      Shell.reap(pid) { code in DispatchQueue.main.async { self?.onExit?(code) } }
+    }
+    src = s
+    s.resume()
+  }
+
+  // 終わったプロセスを片づけて、終了コードを返す。まだ動いていれば、少し待ってから強く止める。
+  static func reap(_ pid: pid_t, tries: Int = 0, _ done: @escaping (Int32) -> Void) {
+    var st: Int32 = 0
+    let r = waitpid(pid, &st, WNOHANG)
+    if r == pid || r < 0 { return done(r < 0 ? 0 : ((st & 0x7f) == 0 ? (st >> 8) & 0xff : 128 + (st & 0x7f))) }
+    if tries == 10 { kill(pid, SIGKILL) }
+    DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) { reap(pid, tries: tries + 1, done) }
+  }
+
+  func write(_ d: Data) {
+    q.async { [fd] in
+      guard !self.closed else { return }
+      d.withUnsafeBytes { (b: UnsafeRawBufferPointer) in
+        guard let base = b.baseAddress else { return }
+        var off = 0, waits = 0
+        while off < b.count {
+          let n = Darwin.write(fd, base + off, b.count - off)
+          if n > 0 { off += n; continue }
+          if (errno == EAGAIN || errno == EINTR) && waits < 2000 { waits += 1; usleep(1000); continue }
+          break
+        }
+      }
+    }
+  }
+
+  func resize(cols: Int, rows: Int) {
+    q.async { [fd] in
+      guard !self.closed else { return }
+      var ws = winsize(ws_row: UInt16(max(2, min(rows, 1000))), ws_col: UInt16(max(2, min(cols, 1000))), ws_xpixel: 0, ws_ypixel: 0)
+      _ = ioctl(fd, TIOCSWINSZ, &ws)
+    }
+  }
+
+  // 面を閉じるとき。シェルに「端末が閉じた」（SIGHUP）を送ってから片づける。
+  func stop() {
+    onOutput = nil; onExit = nil
+    kill(pid, SIGHUP)
+    q.async { self.src?.cancel() }
+  }
+}
+
+// WKUserContentController は受け手を強く持つので、面を弱く持つ中継ぎをはさむ（面を閉じたら消えるように）
+final class WeakScriptHandler: NSObject, WKScriptMessageHandler {
+  weak var target: WKScriptMessageHandler?
+  init(_ t: WKScriptMessageHandler) { target = t }
+  func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) { target?.userContentController(c, didReceive: m) }
+}
+
 // ---- 小さな部品 ----
 
 // クリックを下に通す膜
@@ -167,6 +267,8 @@ final class PaneWeb: WKWebView {
     menu.addItem(withTitle: "コピー", action: #selector(NSText.copy(_:)), keyEquivalent: "")
     menu.addItem(withTitle: "ペースト", action: #selector(NSText.paste(_:)), keyEquivalent: "")
     menu.addItem(.separator())
+    menu.addItem(ClosureItem(title: "ターミナルを右に開く") { o.openTerminal(beside: p) })
+    menu.addItem(.separator())
     let floating = o.isFloating(p)
     if !floating {
       menu.addItem(ClosureItem(title: "右に分ける") { o.split(p, vertical: true) })
@@ -178,7 +280,7 @@ final class PaneWeb: WKWebView {
     if !floating { menu.addItem(ClosureItem(title: o.tabOf(p)?.zoomed === p ? "面を元に戻す" : "面を広げる") { o.toggleZoom(p) }) }
     menu.addItem(.separator())
     menu.addItem(ClosureItem(title: "面を閉じる") { o.close(p) })
-    menu.addItem(ClosureItem(title: "読み直す") { p.reload() })
+    if !p.isTerm { menu.addItem(ClosureItem(title: "読み直す") { p.reload() }) }
   }
 }
 
@@ -222,8 +324,19 @@ final class FloatPanel: NSPanel, NSWindowDelegate {
 }
 
 // ---- 面（ペイン）：見出し ＋ 画面 ----
-final class Pane: NSView, WKNavigationDelegate, WKUIDelegate {
+final class Pane: NSView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
   let web: PaneWeb
+  // ターミナルの面のとき：シェルを動かしているフォルダと、シェル
+  var termDir: String?
+  var shell: Shell?
+  var isTerm: Bool { termDir != nil }
+  private var outBuf = Data(), outQueued = false
+  // 開いていた面を覚えるときの書き方（ターミナルは "term:" を付ける）
+  var layoutKey: String? { termDir.map { "term:" + $0 } ?? project }
+  static var termPage: URL? {
+    guard let u = Bundle.main.resourceURL?.appendingPathComponent("term/index.html"), FileManager.default.fileExists(atPath: u.path) else { return nil }
+    return u
+  }
   let titleLabel = NSTextField(labelWithString: "")
   let icon = NSImageView()
   let header = NSView()
@@ -246,6 +359,9 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate {
     web = PaneWeb(frame: .zero, configuration: cfg)
     super.init(frame: .zero)
     web.pane = self
+    // term: ターミナルの画面とのやり取り。retriever: サイトの「ターミナル」ボタンから、この面の隣にターミナルを開く。
+    cfg.userContentController.add(WeakScriptHandler(self), name: "term")
+    cfg.userContentController.add(WeakScriptHandler(self), name: "retriever")
     wantsLayer = true
     layer?.backgroundColor = Palette.paneColor.cgColor
     layer?.borderColor = Palette.paneLine.cgColor; layer?.borderWidth = 1
@@ -261,6 +377,7 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate {
     buttons = [
       IconButton("rectangle.split.2x1", "右に分ける（⌘D）", target: self, action: #selector(splitRight)),
       IconButton("rectangle.split.1x2", "下に分ける（⇧⌘D）", target: self, action: #selector(splitDown)),
+      IconButton("terminal", "ターミナルを右に開く（⌃`）", target: self, action: #selector(openTerm)),
       IconButton("square.on.square", "ブラウザで開く（⇧⌘O）", target: self, action: #selector(openBrowser)),
       IconButton("arrow.up.left.and.arrow.down.right", "この面を広げる（⇧⌘↩）", size: 10.5, target: self, action: #selector(zoomMe)),
       IconButton("xmark", "この面を閉じる（⌘W）", size: 10.5, target: self, action: #selector(closeMe)),
@@ -295,6 +412,7 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate {
   @objc func closeMe() { owner?.close(self) }
   @objc func splitRight() { owner?.split(self, vertical: true) }
   @objc func splitDown() { owner?.split(self, vertical: false) }
+  @objc func openTerm() { owner?.openTerminal(beside: self) }
   @objc func zoomMe() { owner?.toggleZoom(self) }
   @objc func openBrowser() { if let u = web.url ?? baseURL, u.scheme == "http", Pane.isLocal(u) { NSWorkspace.shared.open(u) } }
 
@@ -303,6 +421,8 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate {
   // ---- 開く ----
   func open(_ project: String?) {
     guard let project = project else { return launcher() }
+    if project.hasPrefix("term:") { return openTerminal(String(project.dropFirst(5))) }
+    stopShell()
     self.project = project
     setTitle(URL(fileURLWithPath: project).lastPathComponent)
     message("起動しています…", project.replacingOccurrences(of: Backend.home.path, with: "~"))
@@ -326,6 +446,7 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate {
 
   // プロジェクトの一覧（新しいタブ・新しい面で出す）。文字で絞り込み、↑↓ と Enter で開く。
   func launcher() {
+    stopShell()
     project = nil; baseURL = nil; setTitle("新しいタブ")
     let list = Backend.projects()
     let rows = list.enumerated().map { i, p in
@@ -352,7 +473,7 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate {
     <h1>プロジェクトを開く</h1>
     <div class="q"><span>❯</span><input id="q" placeholder="名前や場所で絞り込む" autofocus></div>
     <ul id="l">\(rows.isEmpty ? "<li class=\"none\">まだプロジェクトがありません。下の「フォルダを選ぶ」から足してください。</li>" : rows)</ul>
-    <div class="more"><a href="retriever://pick">フォルダを選ぶ…</a><span>↑↓ 選ぶ · Enter 開く</span></div>
+    <div class="more"><a href="retriever://pick">フォルダを選ぶ…</a><a href="retriever://term">ターミナルを開く</a><span>↑↓ 選ぶ · Enter 開く</span></div>
     </div><script>
     const q = document.getElementById("q"), items = [...document.querySelectorAll("li[data-i]")]; let sel = 0;
     function show() { const v = q.value.trim().toLowerCase(); const vis = items.filter(li => { const ok = !v || li.dataset.k.includes(v); li.hidden = !ok; return ok; }); sel = Math.min(sel, Math.max(0, vis.length - 1)); items.forEach(li => li.classList.remove("sel")); if (vis[sel]) { vis[sel].classList.add("sel"); vis[sel].scrollIntoView({ block: "nearest" }); } return vis; }
@@ -375,7 +496,77 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate {
     web.loadHTMLString(html, baseURL: nil)
   }
 
-  func reload() { if let u = baseURL { web.load(URLRequest(url: u)) } else if project == nil { launcher() } else { web.reload() } }
+  func reload() { if isTerm { return }; if let u = baseURL { web.load(URLRequest(url: u)) } else if project == nil { launcher() } else { web.reload() } }
+
+  // ---- ターミナル ----
+  // この面をターミナルにする。シェルは、画面の準備ができて文字の大きさが決まってから（"ready" を受けてから）起こす。
+  func openTerminal(_ dir: String) {
+    stopShell()
+    var isDir: ObjCBool = false
+    let d = FileManager.default.fileExists(atPath: dir, isDirectory: &isDir) && isDir.boolValue ? dir : Backend.home.path
+    project = d; termDir = d; baseURL = nil
+    setTitle("ターミナル — " + URL(fileURLWithPath: d).lastPathComponent)
+    guard let page = Pane.termPage else { return message("ターミナルの画面が見つかりません。", "アプリを入れ直してください（app/term がアプリに入っていません）。") }
+    web.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
+    owner?.save()
+  }
+
+  func stopShell() {
+    shell?.stop(); shell = nil
+    termDir = nil; outBuf = Data(); outQueued = false
+  }
+
+  // シェルの出力は少しためてから、まとめて画面に送る（細かく送ると重くなるため）
+  private func queueOutput(_ d: Data) {
+    outBuf.append(d)
+    if outQueued { return }
+    outQueued = true
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.008) { [weak self] in self?.flushOutput() }
+  }
+  private func flushOutput() {
+    outQueued = false
+    guard !outBuf.isEmpty else { return }
+    let chunk = outBuf.prefix(262_144); outBuf.removeFirst(chunk.count)
+    web.evaluateJavaScript("T.out('\(chunk.base64EncodedString())')")
+    if !outBuf.isEmpty { outQueued = true; DispatchQueue.main.async { [weak self] in self?.flushOutput() } }
+  }
+
+  private func startShell(cols: Int, rows: Int) {
+    guard let dir = termDir else { return }
+    guard let s = Shell(dir: dir, cols: cols, rows: rows) else {
+      web.evaluateJavaScript("T.out(btoa('シェルを起動できませんでした。\\r\\n'))"); return
+    }
+    s.onOutput = { [weak self] d in self?.queueOutput(d) }
+    s.onExit = { [weak self] code in
+      guard let self = self else { return }
+      self.flushOutput()
+      self.web.evaluateJavaScript("T.exit(\(code))")
+    }
+    shell = s
+  }
+
+  func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
+    guard m.frameInfo.isMainFrame, let body = m.body as? [String: Any], let t = body["t"] as? String ?? body["op"] as? String else { return }
+    let url = m.frameInfo.request.url ?? web.url
+    if m.name == "term" {
+      // アプリに入っているターミナルの画面からだけ受け取る
+      guard isTerm, let u = url, u.isFileURL, let page = Pane.termPage, u.standardizedFileURL.path == page.standardizedFileURL.path else { return }
+      let cols = (body["cols"] as? NSNumber)?.intValue ?? 80, rows = (body["rows"] as? NSNumber)?.intValue ?? 24
+      switch t {
+      case "ready": if let s = shell { s.resize(cols: cols, rows: rows) } else { startShell(cols: cols, rows: rows) }
+      case "in": if let d = body["d"] as? String { shell?.write(Data(d.utf8)) }
+      case "bin": if let d = body["d"] as? String { shell?.write(Data(d.unicodeScalars.map { UInt8(truncatingIfNeeded: $0.value) })) }
+      case "size": shell?.resize(cols: cols, rows: rows)
+      case "title": if let s = body["s"] as? String, let dir = termDir { setTitle(s.isEmpty ? "ターミナル — " + URL(fileURLWithPath: dir).lastPathComponent : s) }
+      case "link": if let s = body["u"] as? String, let u = URL(string: s), ["http", "https"].contains(u.scheme ?? "") { NSWorkspace.shared.open(u) }
+      default: break
+      }
+    } else if m.name == "retriever" {
+      // 手元のサイト（127.0.0.1）の「ターミナル」ボタンから。開く場所は、この面のプロジェクト。
+      guard !isTerm, let u = url, u.scheme == "http", Pane.isLocal(u), t == "terminal" else { return }
+      owner?.openTerminal(beside: self)
+    }
+  }
 
   // ---- リンクの扱い ----
   static func isLocal(_ u: URL?) -> Bool {
@@ -389,8 +580,14 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate {
     if u?.scheme == "retriever" {
       decisionHandler(.cancel)
       if u?.host == "pick" { owner?.pickFolder(for: self) }
+      if u?.host == "term" { openTerminal(Backend.home.path); owner?.focus(self) }
       if u?.host == "open", let c = URLComponents(url: u!, resolvingAgainstBaseURL: false), let root = c.queryItems?.first(where: { $0.name == "root" })?.value { open(root) }
       return
+    }
+    // ターミナルの面は、アプリに入っている画面（term/）だけを読む
+    if let u = u, u.isFileURL {
+      if isTerm, let dir = Pane.termPage?.deletingLastPathComponent().standardizedFileURL.path, u.standardizedFileURL.path.hasPrefix(dir + "/") { return decisionHandler(.allow) }
+      return decisionHandler(.cancel)
     }
     if Pane.isLocal(u) { return decisionHandler(.allow) }
     if let u = u, ["http", "https", "mailto"].contains(u.scheme ?? "") { NSWorkspace.shared.open(u) }
@@ -442,7 +639,7 @@ final class Tab {
   var zoomSlot: NSView?
   init() { root.isVertical = true; root.autoresizingMask = [.width, .height] }
   var title: String { active?.title.isEmpty == false ? active!.title : (panes.first?.title ?? "新しいタブ") }
-  var layout: [String] { panes.compactMap { $0.project } }
+  var layout: [String] { panes.compactMap { $0.layoutKey } }
 }
 
 // ---- 上の帯のタブ1つ ----
@@ -686,6 +883,7 @@ final class MainController: NSWindowController, NSWindowDelegate {
     guard tabs.indices.contains(i) else { return }
     if tabs.count == 1 { window?.performClose(nil); return }
     let t = tabs.remove(at: i)
+    for p in t.panes { p.stopShell() }
     t.root.removeFromSuperview(); t.zoomed?.removeFromSuperview()
     selectTabForce(i < current ? current - 1 : min(current, tabs.count - 1))
   }
@@ -733,14 +931,14 @@ final class MainController: NSWindowController, NSWindowDelegate {
   func tabOf(_ p: Pane) -> Tab? { tabs.first { $0.panes.contains { $0 === p } } }
 
   // 面を分ける：同じ向きならその隣に、違う向きなら、その面を新しい入れ物で包んでから足す
-  func split(_ pane: Pane, vertical: Bool, before: Bool = false) {
+  func split(_ pane: Pane, vertical: Bool, before: Bool = false, open project: String? = nil) {
     guard let t = tabOf(pane) else { return }
     if t.zoomed != nil { toggleZoom(t.zoomed!) }
     guard let parent = pane.superview as? NSSplitView else { return }
     let newPane: Pane
     if parent.isVertical == vertical || parent.arrangedSubviews.count == 1 {
       parent.isVertical = vertical
-      newPane = addPane(nil, to: t, into: parent, after: pane, before: before)
+      newPane = addPane(project, to: t, into: parent, after: pane, before: before)
       DispatchQueue.main.async { self.equalizeAll(parent) }
     } else {
       let inner = GapSplit(); inner.isVertical = vertical
@@ -748,7 +946,7 @@ final class MainController: NSWindowController, NSWindowDelegate {
       pane.removeFromSuperview()
       parent.insertArrangedSubview(inner, at: i)
       inner.addArrangedSubview(pane)
-      newPane = addPane(nil, to: t, into: inner, after: pane, before: before)
+      newPane = addPane(project, to: t, into: inner, after: pane, before: before)
       DispatchQueue.main.async { self.equalizeAll(parent) }
     }
     focus(newPane)
@@ -757,6 +955,7 @@ final class MainController: NSWindowController, NSWindowDelegate {
 
   // 面を閉じる。最後の1つならタブを閉じる。
   func close(_ pane: Pane) {
+    pane.stopShell()
     if let f = floats.first(where: { $0.pane === pane }) { f.close(); return }
     guard let t = tabOf(pane), let ti = tabs.firstIndex(where: { $0 === t }) else { return }
     if t.panes.count == 1 { closeTab(ti); return }
@@ -820,7 +1019,7 @@ final class MainController: NSWindowController, NSWindowDelegate {
 
   func floatClosed(_ f: FloatPanel) {
     floats.removeAll { $0 === f }
-    if !f.docking { f.pane.removeFromSuperview() }
+    if !f.docking { f.pane.stopShell(); f.pane.removeFromSuperview() }
   }
 
   // 面を広げる（もう一度で戻す）
@@ -846,7 +1045,17 @@ final class MainController: NSWindowController, NSWindowDelegate {
     t.active = p
     for q in t.panes { q.active = (q === p) }
     window?.makeFirstResponder(p.web)
+    if p.isTerm { p.web.evaluateJavaScript("window.T && T.focus()") }
     titlesChanged()
+  }
+
+  // ターミナルを、その面の右に開く。場所はその面のプロジェクト（無ければホーム）。浮かせた面からは、いまのタブに開く。
+  func openTerminal(beside pane: Pane?) {
+    let dir = pane?.project ?? currentTab?.active?.project ?? Backend.home.path
+    let floating = pane.map { isFloating($0) } ?? false
+    guard let b = (pane == nil || floating) ? currentTab?.active : pane else { return }
+    if floating { window?.makeKeyAndOrderFront(nil) }
+    split(b, vertical: true, open: "term:" + dir)
   }
 
   func focusNext(_ d: Int) {
@@ -881,6 +1090,7 @@ final class MainController: NSWindowController, NSWindowDelegate {
   @objc func reloadPane() { currentTab?.active?.reload() }
   @objc func openFolder() { if let p = currentTab?.active { pickFolder(for: p) } }
   @objc func showLauncher() { currentTab?.active?.launcher() }
+  @objc func openTerminalAction() { openTerminal(beside: currentTab?.active) }
   @objc func openBrowser() { currentTab?.active?.openBrowser() }
   @objc func openPalette() { currentTab?.active?.web.evaluateJavaScript("document.getElementById('cmdk-open')?.click()") }
   @objc func selectTabMenu(_ sender: NSMenuItem) { selectTab(sender.tag) }
@@ -914,7 +1124,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   func applicationDidFinishLaunching(_ note: Notification) {
     let saved = (UserDefaults.standard.array(forKey: "tabs") as? [[String]] ?? [])
-      .map { $0.filter { FileManager.default.fileExists(atPath: $0) } }.filter { !$0.isEmpty }
+      .map { $0.filter { FileManager.default.fileExists(atPath: $0.hasPrefix("term:") ? String($0.dropFirst(5)) : $0) } }.filter { !$0.isEmpty }
     main = MainController(restore: saved, selected: UserDefaults.standard.integer(forKey: "tab"))
     buildMenu()
     main.showWindow(nil)
@@ -964,7 +1174,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
-  func applicationWillTerminate(_ notification: Notification) { main?.save() }
+  func applicationWillTerminate(_ notification: Notification) {
+    main?.save()
+    for t in main?.tabs ?? [] { for p in t.panes { p.shell?.stop() } }
+    for f in main?.floats ?? [] { f.pane.shell?.stop() }
+  }
 
   func buildMenu() {
     let bar = NSMenu()
@@ -984,6 +1198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     item(file, "新しいタブ", #selector(MainController.newTabAction), "t", target: m)
     item(file, "右に分ける", #selector(MainController.splitRight), "d", target: m)
     item(file, "下に分ける", #selector(MainController.splitDown), "d", [.command, .shift], target: m)
+    item(file, "ターミナルを右に開く", #selector(MainController.openTerminalAction), "`", .control, target: m)
     file.addItem(.separator())
     item(file, "プロジェクトを選ぶ…", #selector(MainController.showLauncher), "p", target: m)
     item(file, "フォルダを選んで開く…", #selector(MainController.openFolder), "o", target: m)
