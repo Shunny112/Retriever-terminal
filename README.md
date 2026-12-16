@@ -2,7 +2,9 @@
 
 **English** · [日本語](#japanese)
 
-Retriever shows the current state of your project on your own Mac, and nowhere else. It comes as a Mac app and as a skill for Claude Code / Codex. The screen updates by itself.
+Retriever is a Mac app that shows the current state of the project you are working on: git, GitHub, production, docs and notes, on one screen that updates by itself. It also has a built-in terminal, so you can watch the project and run commands side by side in the same window. Everything stays on your own Mac.
+
+**You do not need any AI tool to use it.** Install the app, choose a project folder, and it works. Retriever looks at the project and writes its own settings the first time. If you also use Claude Code or Codex, it shows what the AI is doing as well, and you can open it by asking the AI.
 
 > **This is a beta.** It works, but it is still changing. Layout and settings may change, and some parts may not work yet. Please report problems in Issues.
 
@@ -18,7 +20,9 @@ Retriever shows the current state of your project on your own Mac, and nowhere e
 | GitHub | Open PRs with CI results, recently merged PRs, merges per day |
 | Docs | `.md` and `.html` files grouped by category, with search |
 
-In the Mac app you can open projects in tabs, split a tab left/right or up/down, float a pane, and open a terminal next to a pane. You can pick the accent color, background tint and font, and hide the sidebar.
+In the Mac app you can open projects in tabs, split a tab left/right or up/down, and float a pane.
+
+**Terminal.** Any pane can be a terminal. Press ⌘J (or the terminal button at the top right of the site) to open your usual shell next to the current pane, already in that project's folder. Choose "Open terminal" in a new tab to start one in your home folder. The terminal runs inside the app (xterm.js, bundled); keystrokes and output never pass through the site's server. You can pick the accent color, background tint and font, and hide the sidebar.
 
 ## Install the Mac app
 
@@ -40,7 +44,7 @@ You need the Command Line Tools (a window offers to install them if they are mis
 | Settings | ⌘, |
 | Guide | ⌘? |
 
-## Install the skill only (Claude Code / Codex)
+## Use it from Claude Code / Codex (optional)
 
 ```sh
 git clone https://github.com/Shunny112/chacking-real-tool.git
@@ -48,7 +52,7 @@ cd chacking-real-tool
 sh install.sh
 ```
 
-Then, in your project folder, ask Claude Code or Codex to "open the status site". Without AI, run `sh ~/.agents/skills/dev-status-site/scripts/start.sh` in the project folder. A browser opens.
+Then, in your project folder, ask Claude Code or Codex to "open the status site". This also lets you use Retriever in a browser on Linux. Without the app or AI, run `sh ~/.agents/skills/dev-status-site/scripts/start.sh` in the project folder. A browser opens.
 
 ## Language
 
@@ -75,11 +79,15 @@ The interface is in Japanese by default. To switch to English, open Settings (�
 
 [English](#retriever-beta) · **日本語**
 
-開発の現状を、自分のパソコンの中だけで見るための Mac アプリと、Claude Code ／ Codex 用のスキルです。
+いま開発しているプロジェクトの状況（git・GitHub・本番・資料・メモ）を、自分のパソコンの中だけで1画面にまとめて見るための Mac アプリです。ターミナルも入っているので、状況を見ながら、同じ窓の隣でコマンドを打てます。
+
+**AI の道具が無くても使えます。** アプリを入れて、プロジェクトのフォルダを選ぶだけです。初めてのプロジェクトでは、Retriever が中身を見て設定を自分で作ります。Claude Code や Codex を使っていれば、AI が今していることも画面に出て、AI に「状況サイトを開いて」と頼んで開くこともできます。
 
 > **ベータ版です。** 使えますが、まだ作っている途中です。見た目や設定の書き方が変わったり、うまく動かない所があったりします。気づいたことは Issues で知らせてください。
 
 いま作業しているプロジェクトの状況を、自分のパソコンの中だけで開ける画面にまとめます。画面は自動で更新されます。Mac アプリでは、プロジェクトをタブで並べ、1つのタブを左右・上下に分けて同時に見られます。
+
+**ターミナルも使えます。** どの面もターミナルにできます。⌘J（またはサイトの右上の「ターミナル」ボタン）で、いま見ている面の右に、そのプロジェクトのフォルダでいつものシェルが開きます。状況の画面とターミナルを同じ窓に並べて、見ながら作業できます。くわしくは「[Mac アプリ](#mac-アプリベータ)」を見てください。
 
 操作・設定・困ったときの直し方は、[使い方（GUIDE.md）](GUIDE.md)にまとめてあります。アプリとサイトの中では、⌘K の「使い方を見る」で開けます。
 
@@ -180,11 +188,13 @@ sh app/build.sh --install
 
 ## 使い方
 
-プロジェクトのフォルダで Claude Code か Codex を開き、次のように頼みます。
+**Mac アプリ**：アプリを開いて、新しいタブ（⌘T）の一覧から「フォルダを選ぶ」でプロジェクトのフォルダを選びます。AI は要りません。初めてのプロジェクトでは、Retriever が中身（git、README、docs/）を見て、設定 `.dev-status/config.json` を作ります。必須の資料は、画面の「☆ 必須にする」で足せます。
+
+**Claude Code ／ Codex から**（使っている人だけ）：プロジェクトのフォルダで Claude Code か Codex を開き、次のように頼みます。
 
 > 状況サイトを開いて
 
-初めて使うプロジェクトでは、AI がプロジェクトの中身（git、README、docs/）を見て、設定 `.dev-status/config.json` を作ります。そのとき、必須にする資料（設計書、構成、引き継ぎなど）をどれにするかを聞いてきます。あとから画面の「☆ 必須にする」で足すこともできます。そのあとサイトを起動して、URL を教えてくれます（例: http://127.0.0.1:8160/）。
+このときは、AI がプロジェクトの中身を見て設定を作り、必須にする資料（設計書、構成、引き継ぎなど）をどれにするかを聞いてきます。あとから画面の「☆ 必須にする」で足すこともできます。そのあとサイトを起動して、URL を教えてくれます（例: http://127.0.0.1:8160/）。
 
 AI を使わずに、自分のターミナルから直接起動することもできます。プロジェクトのフォルダに移ってから、次をそのまま貼り付けて実行します。起動するとブラウザが開きます。
 
