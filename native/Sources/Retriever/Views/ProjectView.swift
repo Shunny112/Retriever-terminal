@@ -79,7 +79,7 @@ struct Sidebar: View {
       VStack(alignment: .leading, spacing: 2) {
         Text("⌘K 探す")
         Text("1〜6 画面　J K 資料")
-        Text("⌃⌘S この一覧を閉じる")
+        Text("⌘B この一覧を閉じる")
       }
       .font(UI.tiny).foregroundStyle(UI.faint)
       .padding(.horizontal, 16).padding(.vertical, 12)
@@ -160,7 +160,7 @@ struct TopBar: View {
   var body: some View {
     HStack(spacing: 6) {
       if !m.sidebar {
-        SymbolButton(symbol: "sidebar.left", help: "左の一覧を出す（⌃⌘S）") { m.sidebar = true }
+        SymbolButton(symbol: "sidebar.left", help: "左の一覧を出す（⌘B）") { m.sidebar = true }
       }
       HStack(spacing: 8) {
         Image(systemName: "magnifyingglass").font(.system(size: 11))

@@ -1,9 +1,9 @@
 // English interface strings. Keep project content and filenames unchanged.
 globalThis.retrieverEnglish = {
   "メニュー": "Menu",
-  "左の一覧を閉じる（⌃⌘S）": "Hide sidebar (⌃⌘S)",
+  "左の一覧を閉じる（⌘B）": "Hide sidebar (⌘B)",
   "左の一覧を閉じる": "Hide sidebar",
-  "左の一覧をしまう（⌃⌘S）": "Hide sidebar (⌃⌘S)",
+  "左の一覧をしまう（⌘B）": "Hide sidebar (⌘B)",
   "左の一覧をしまう・出す": "Hide or show sidebar",
   "プロジェクトを切り替える": "Switch projects",
   "読み込んでいます": "Loading…",
@@ -20,7 +20,7 @@ globalThis.retrieverEnglish = {
   "画面": "Views",
   "次・前の資料": "Next / previous doc",
   "この一覧を閉じる・出す": "Toggle sidebar",
-  "左の一覧を出す（⌃⌘S）": "Show sidebar (⌃⌘S)",
+  "左の一覧を出す（⌘B）": "Show sidebar (⌘B)",
   "一覧を出す": "Show sidebar",
   "プロジェクト": "Projects",
   "最近 AI で作業したフォルダ": "Recent AI projects",

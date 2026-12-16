@@ -39,7 +39,7 @@ You need the Command Line Tools (a window offers to install them if they are mis
 | New tab (project list) | ⌘T |
 | Split right / down | ⌘D / ⇧⌘D |
 | Open a terminal on the right | ⌘J |
-| Hide or show the sidebar | ⌃⌘S |
+| Hide or show the sidebar | ⌘B |
 | Search everything | ⌘K |
 | Settings | ⌘, |
 | Guide | ⌘? |
@@ -165,7 +165,7 @@ curl -fsSL https://raw.githubusercontent.com/Shunny112/chacking-real-tool/main/a
 | 新しいタブ（プロジェクトの一覧が出る） | ⌘T |
 | 右に分ける ／ 下に分ける | ⌘D ／ ⇧⌘D |
 | ターミナルを右に開く | ⌘J |
-| 左の一覧をしまう・出す | ⌃⌘S（上の帯のいちばん左のボタンでも） |
+| 左の一覧をしまう・出す | ⌘B（上の帯のいちばん左のボタンでも） |
 | 設定（窓の透かし・ターミナルの文字の大きさなど） | ⌘, |
 | 次の面 ／ 前の面 | ⌘] ／ ⌘[ |
 | 面を広げる・戻す | ⇧⌘↩ |

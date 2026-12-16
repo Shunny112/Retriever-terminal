@@ -31,9 +31,9 @@ import RetrieverCore
     }
   }
 
-  /// 1〜6・J・K・/ を、いま選んでいる面に渡す（入力欄で書いているときは渡さない）。⌃⌘S は左の一覧をしまう・出す
+  /// 1〜6・J・K・/ を、いま選んでいる面に渡す（入力欄で書いているときは渡さない）。⌘B は左の一覧をしまう・出す
   func key(_ e: NSEvent) -> Bool {
-    if e.modifierFlags.intersection([.command, .control, .option, .shift]) == [.command, .control], e.charactersIgnoringModifiers?.lowercased() == "s",
+    if e.modifierFlags.intersection([.command, .control, .option, .shift]) == [.command], e.charactersIgnoringModifiers?.lowercased() == "b",
        let m = main.activePane?.model { m.sidebar.toggle(); return true }
     if !e.modifierFlags.intersection([.command, .control, .option]).isEmpty { return false }
     guard let w = NSApp.keyWindow, !(w.firstResponder is NSTextView), let m = main.activePane?.model else { return false }

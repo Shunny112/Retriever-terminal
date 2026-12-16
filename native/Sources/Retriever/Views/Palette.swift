@@ -29,7 +29,7 @@ struct CommandPalette: View {
       it.append(PaletteItem(sec: "プロジェクト", t: p.title, s: p.root.replacingOccurrences(of: home, with: "~"), r: "この面で開く") { m.actions.openProject(p.root) })
     }
     it.append(PaletteItem(sec: "操作", t: "今すぐ確かめる", r: "git・本番・GitHub") { m.refresh() })
-    it.append(PaletteItem(sec: "操作", t: m.sidebar ? "左の一覧を閉じる" : "左の一覧を出す", r: "⌃⌘S") { m.sidebar.toggle() })
+    it.append(PaletteItem(sec: "操作", t: m.sidebar ? "左の一覧を閉じる" : "左の一覧を出す", r: "⌘B") { m.sidebar.toggle() })
     it.append(PaletteItem(sec: "操作", t: "色と文字を変える", r: "色・背景・文字") { m.colorsOpen = true })
     it.append(PaletteItem(sec: "操作", t: "お知らせの設定") { m.notifyOpen = true })
     it.append(PaletteItem(sec: "操作", t: "メモを書く", r: "6") { m.show(.memo); m.memoFocus += 1 })
