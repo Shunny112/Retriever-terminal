@@ -244,100 +244,371 @@ enum TermPrefs {
 }
 
 // ---- 設定の窓（⌘,）----
-final class SettingsController: NSWindowController, NSWindowDelegate {
+// 左に検索と項目の一覧、右に丸い角の箱で設定を並べる。サイトの設定（自動の更新・お知らせ）は、動いているサーバーの /prefs・/update で読み書きする
+// （サイトの画面と同じ所を変えるので、どちらで変えても合う）。
+
+// 動いているサーバーとのやり取り（このパソコンの中だけ）
+enum LocalAPI {
+  static func base() -> URL? {
+    for p in Backend.projects() where p.running {
+      if let d = try? Data(contentsOf: URL(fileURLWithPath: p.root).appendingPathComponent(".dev-status/server.json")),
+         let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let s = j["url"] as? String, let u = URL(string: s) { return u }
+    }
+    return nil
+  }
+  static func call(_ path: String, post body: [String: Any]? = nil, _ done: @escaping ([String: Any]?) -> Void) {
+    guard let b = base(), let u = URL(string: path, relativeTo: b) else { return done(nil) }
+    var r = URLRequest(url: u, timeoutInterval: 20)
+    r.setValue("1", forHTTPHeaderField: "x-memo")
+    if let body = body { r.httpMethod = "POST"; r.setValue("application/json", forHTTPHeaderField: "content-type"); r.httpBody = try? JSONSerialization.data(withJSONObject: body) }
+    URLSession.shared.dataTask(with: r) { d, _, _ in
+      let j = d.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+      DispatchQueue.main.async { done(j) }
+    }.resume()
+  }
+  // サイトの設定（~/.dev-status/prefs.json）。書くときはサーバーを通す。
+  static func prefs() -> [String: Any] {
+    guard let d = try? Data(contentsOf: Backend.regDir.appendingPathComponent("prefs.json")), let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return [:] }
+    return j
+  }
+}
+
+final class FlippedView: NSView { override var isFlipped: Bool { true } }
+
+// 押すと中身の関数を呼ぶボタン・スイッチ
+final class ActionButton: NSButton {
+  var run: () -> Void = {}
+  convenience init(_ title: String, _ run: @escaping () -> Void) { self.init(title: title, target: nil, action: nil); self.run = run; target = self; action = #selector(fire); bezelStyle = .rounded; controlSize = .large }
+  @objc func fire() { run() }
+}
+final class ActionSwitch: NSSwitch {
+  var run: (Bool) -> Void = { _ in }
+  convenience init(_ on: Bool, _ run: @escaping (Bool) -> Void) { self.init(); state = on ? .on : .off; self.run = run; target = self; action = #selector(fire) }
+  @objc func fire() { run(state == .on) }
+}
+
+// 角の丸い四角に記号を白く抜いた印（項目の一覧に使う）
+final class SettingsIcon: NSView {
+  init(_ symbol: String, _ colors: [NSColor], size: CGFloat = 28) {
+    super.init(frame: NSRect(x: 0, y: 0, width: size, height: size))
+    wantsLayer = true
+    let g = CAGradientLayer(); g.colors = colors.map { $0.cgColor }; g.startPoint = CGPoint(x: 0, y: 1); g.endPoint = CGPoint(x: 1, y: 0)
+    g.frame = bounds; g.cornerRadius = size * 0.24; g.cornerCurve = .continuous; layer?.addSublayer(g)
+    let iv = NSImageView(frame: bounds.insetBy(dx: size * 0.2, dy: size * 0.2))
+    iv.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: size * 0.5, weight: .semibold))
+    iv.contentTintColor = .white; iv.imageScaling = .scaleProportionallyUpOrDown
+    addSubview(iv)
+    translatesAutoresizingMaskIntoConstraints = false
+    widthAnchor.constraint(equalToConstant: size).isActive = true; heightAnchor.constraint(equalToConstant: size).isActive = true
+  }
+  required init?(coder: NSCoder) { fatalError() }
+}
+
+// 左の一覧の1行
+final class SidebarRow: NSView {
+  let key: String
+  let words: String
+  var onClick: () -> Void = {}
+  var selected = false { didSet { paint() } }
+  private var hover = false { didSet { paint() } }
+  let sub = NSTextField(labelWithString: "")
+  init(key: String, title: String, icon: NSView, words: String, subtitle: String? = nil) {
+    self.key = key; self.words = (title + " " + words).lowercased()
+    super.init(frame: .zero)
+    wantsLayer = true; layer?.cornerRadius = 10; layer?.cornerCurve = .continuous
+    let t = NSTextField(labelWithString: title); t.font = .systemFont(ofSize: 14.5, weight: .medium); t.textColor = Palette.text
+    sub.font = .systemFont(ofSize: 11.5); sub.textColor = Palette.sub; sub.stringValue = subtitle ?? ""; sub.isHidden = subtitle == nil
+    let texts = NSStackView(views: [t, sub]); texts.orientation = .vertical; texts.alignment = .leading; texts.spacing = 1
+    let row = NSStackView(views: [icon, texts]); row.spacing = 12; row.alignment = .centerY
+    row.translatesAutoresizingMaskIntoConstraints = false; addSubview(row)
+    translatesAutoresizingMaskIntoConstraints = false
+    NSLayoutConstraint.activate([
+      row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10), row.centerYAnchor.constraint(equalTo: centerYAnchor),
+      heightAnchor.constraint(equalToConstant: subtitle == nil ? 42 : 52),
+    ])
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  func paint() { layer?.backgroundColor = selected ? NSColor(white: 1, alpha: 0.085).cgColor : hover ? NSColor(white: 1, alpha: 0.04).cgColor : nil }
+  override func updateTrackingAreas() { super.updateTrackingAreas(); trackingAreas.forEach(removeTrackingArea); addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)) }
+  override func mouseEntered(with e: NSEvent) { hover = true }
+  override func mouseExited(with e: NSEvent) { hover = false }
+  override func mouseDown(with e: NSEvent) { onClick() }
+}
+
+final class SettingsController: NSWindowController, NSWindowDelegate, NSSearchFieldDelegate {
   weak var main: MainController?
-  let translucent = NSButton(checkboxWithTitle: "", target: nil, action: nil)
-  let fontPop = NSPopUpButton()
-  let languagePop = NSPopUpButton()
-  private var headings: [(NSTextField, () -> String)] = []
-  let optMeta = NSButton(checkboxWithTitle: "", target: nil, action: nil)
-  let themeBtn = NSButton(title: "", target: nil, action: nil)
-  let noteBtn = NSButton(title: "", target: nil, action: nil)
-  let verBtn = NSButton(title: "", target: nil, action: nil)
-  let siteNote = NSTextField(wrappingLabelWithString: "")
+  struct Section { let key: String; let title: String; let symbol: String; let colors: [NSColor]; let words: String }
+  static let sections: [[Section]] = [
+    [Section(key: "general", title: "一般", symbol: "gearshape.fill", colors: [Palette.c(142, 142, 150), Palette.c(98, 98, 108)], words: "版 バージョン 更新 自動 dock ドック"),
+     Section(key: "projects", title: "プロジェクト", symbol: "folder.fill", colors: [Palette.c(90, 170, 255), Palette.c(40, 110, 230)], words: "フォルダ サイト 開く 追加 サーバー")],
+    [Section(key: "look", title: "見た目", symbol: "paintpalette.fill", colors: [Palette.c(255, 140, 90), Palette.c(220, 70, 160)], words: "透かす 色 テーマ 背景 ダーク")],
+    [Section(key: "terminal", title: "ターミナル", symbol: "terminal.fill", colors: [Palette.c(60, 64, 72), Palette.c(24, 26, 30)], words: "シェル 文字 大きさ フォント option meta"),
+     Section(key: "keys", title: "ショートカット", symbol: "command", colors: [Palette.c(130, 130, 140), Palette.c(85, 85, 95)], words: "キー ⌘ コマンド"),
+     Section(key: "notify", title: "お知らせ", symbol: "bell.fill", colors: [Palette.c(255, 110, 90), Palette.c(235, 60, 70)], words: "通知 知らせ ai pr 本番")],
+  ]
+  var rows: [SidebarRow] = []
+  var serverRow: SidebarRow!
+  let search = NSSearchField()
+  let titleLabel = NSTextField(labelWithString: "")
+  let content = NSStackView()
+  let scroll = NSScrollView()
+  let back = IconButton("chevron.left", "戻る", size: 14, box: 34, target: nil, action: #selector(SettingsController.goBack))
+  let fwd = IconButton("chevron.right", "進む", size: 14, box: 34, target: nil, action: #selector(SettingsController.goFwd))
+  var history: [String] = [], pos = -1
+  var current = "general"
 
   convenience init(main: MainController) {
-    let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 10), styleMask: [.titled, .closable], backing: .buffered, defer: false)
-    w.title = localized("設定", "Settings"); w.appearance = NSAppearance(named: .darkAqua); w.isReleasedWhenClosed = false
+    let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 880, height: 640), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+    w.title = "設定"; w.titleVisibility = .hidden; w.titlebarAppearsTransparent = true
+    w.appearance = NSAppearance(named: .darkAqua); w.isReleasedWhenClosed = false
+    w.minSize = NSSize(width: 760, height: 480); w.isMovableByWindowBackground = true
+    w.backgroundColor = Palette.c(28, 27, 34)
     self.init(window: w)
     self.main = main; w.delegate = self
-    func head(_ text: @autoclosure @escaping () -> String) -> NSTextField {
-      let label = NSTextField(labelWithString: text())
-      label.font = .systemFont(ofSize: 13, weight: .semibold)
-      headings.append((label, text))
-      return label
-    }
-    languagePop.addItems(withTitles: ["日本語", "English"])
-    languagePop.target = self; languagePop.action = #selector(languageChanged)
-    let languageRow = NSStackView(views: [head(localized("言語", "Language")), languagePop])
-    languageRow.spacing = 8
-    translucent.target = self; translucent.action = #selector(changed)
-    optMeta.target = self; optMeta.action = #selector(changed)
-    fontPop.target = self; fontPop.action = #selector(changed)
-    fontPop.addItems(withTitles: TermPrefs.sizes.map { $0 == 12.5 ? localized("12.5（標準）", "12.5 (Default)") : String(format: "%g", $0) })
-    let fontRow = NSStackView(views: [head(localized("文字の大きさ", "Font size")), fontPop]); fontRow.spacing = 8
-    for (b, sel) in [(themeBtn, #selector(openTheme)), (noteBtn, #selector(openNote)), (verBtn, #selector(openVer))] { b.target = self; b.action = sel; b.bezelStyle = .rounded }
-    let siteRow = NSStackView(views: [themeBtn, noteBtn, verBtn]); siteRow.spacing = 8
-    siteNote.font = .systemFont(ofSize: 11.5); siteNote.textColor = .secondaryLabelColor
-    let stack = NSStackView(views: [
-      languageRow, head(localized("窓", "Window")), translucent,
-      head(localized("ターミナル", "Terminal")), fontRow, optMeta,
-      head(localized("サイト（すべてのプロジェクトで共通）", "Dashboard (all projects)")), siteRow, siteNote,
-    ])
-    stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 8
-    stack.setCustomSpacing(18, after: translucent); stack.setCustomSpacing(18, after: optMeta)
-    stack.edgeInsets = NSEdgeInsets(top: 20, left: 24, bottom: 22, right: 24)
-    stack.translatesAutoresizingMaskIntoConstraints = false
-    let root = NSView(); root.addSubview(stack); w.contentView = root
-    NSLayoutConstraint.activate([
-      stack.topAnchor.constraint(equalTo: root.topAnchor), stack.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-      stack.leadingAnchor.constraint(equalTo: root.leadingAnchor), stack.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-      root.widthAnchor.constraint(equalToConstant: 480), siteNote.widthAnchor.constraint(equalToConstant: 432),
-    ])
-    refresh()
+    build()
+    show("general")
     w.center()
   }
 
-  // いまの値を画面に出す。サイトのボタンは、サイトの面があるときだけ押せる。
-  @objc func languageChanged() {
-    main?.setLanguage(languagePop.indexOfSelectedItem == 1 ? "en" : "ja")
+  func build() {
+    guard let w = window else { return }
+    let root = NSView(); w.contentView = root
+    // 左：検索とサーバーと項目
+    let side = NSView(); side.wantsLayer = true; side.layer?.backgroundColor = Palette.c(22, 21, 27).cgColor
+    let line = NSView(); line.wantsLayer = true; line.layer?.backgroundColor = NSColor(white: 1, alpha: 0.07).cgColor
+    search.placeholderString = "設定を探す"; search.controlSize = .large; search.font = .systemFont(ofSize: 14); search.delegate = self
+    search.focusRingType = .none
+    serverRow = SidebarRow(key: "projects", title: "サーバー", icon: { let v = NSImageView(image: appIcon(30)); v.translatesAutoresizingMaskIntoConstraints = false; v.widthAnchor.constraint(equalToConstant: 30).isActive = true; v.heightAnchor.constraint(equalToConstant: 30).isActive = true; return v }(), words: "", subtitle: "確かめています")
+    serverRow.onClick = { [weak self] in self?.show("projects") }
+    let list = NSStackView(); list.orientation = .vertical; list.alignment = .leading; list.spacing = 2
+    list.addArrangedSubview(serverRow); list.setCustomSpacing(16, after: serverRow)
+    for (gi, g) in SettingsController.sections.enumerated() {
+      for s in g {
+        let r = SidebarRow(key: s.key, title: s.title, icon: SettingsIcon(s.symbol, s.colors), words: s.words)
+        r.onClick = { [weak self] in self?.show(s.key) }
+        rows.append(r); list.addArrangedSubview(r)
+        r.widthAnchor.constraint(equalTo: list.widthAnchor).isActive = true
+      }
+      if gi < SettingsController.sections.count - 1, let last = list.arrangedSubviews.last { list.setCustomSpacing(16, after: last) }
+    }
+    serverRow.widthAnchor.constraint(equalTo: list.widthAnchor).isActive = true
+    // 右：見出し（戻る・進む）と中身
+    back.target = self; back.action = #selector(goBack); fwd.target = self; fwd.action = #selector(goFwd)
+    for b in [back, fwd] { b.normal = Palette.text; b.contentTintColor = Palette.text }
+    let pill = NSView(); pill.wantsLayer = true; pill.layer?.backgroundColor = NSColor(white: 1, alpha: 0.07).cgColor; pill.layer?.cornerRadius = 19
+    let bar = NSView(); bar.wantsLayer = true; bar.layer?.backgroundColor = NSColor(white: 1, alpha: 0.12).cgColor
+    titleLabel.font = .systemFont(ofSize: 20, weight: .semibold); titleLabel.textColor = Palette.text
+    content.orientation = .vertical; content.alignment = .leading; content.spacing = 10
+    content.edgeInsets = NSEdgeInsets(top: 8, left: 40, bottom: 40, right: 40)
+    let doc = FlippedView(); doc.addSubview(content)
+    scroll.documentView = doc; scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.automaticallyAdjustsContentInsets = false
+    for v in [side, line, search, list, pill, back, fwd, bar, titleLabel, scroll, content, doc] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false }
+    root.addSubview(side); root.addSubview(line); side.addSubview(search); side.addSubview(list)
+    root.addSubview(scroll); root.addSubview(pill); pill.addSubview(back); pill.addSubview(bar); pill.addSubview(fwd); root.addSubview(titleLabel)
+    NSLayoutConstraint.activate([
+      side.topAnchor.constraint(equalTo: root.topAnchor), side.bottomAnchor.constraint(equalTo: root.bottomAnchor), side.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+      side.widthAnchor.constraint(equalToConstant: 270),
+      line.topAnchor.constraint(equalTo: root.topAnchor), line.bottomAnchor.constraint(equalTo: root.bottomAnchor), line.leadingAnchor.constraint(equalTo: side.trailingAnchor), line.widthAnchor.constraint(equalToConstant: 1),
+      search.topAnchor.constraint(equalTo: side.topAnchor, constant: 56), search.leadingAnchor.constraint(equalTo: side.leadingAnchor, constant: 16), search.trailingAnchor.constraint(equalTo: side.trailingAnchor, constant: -16),
+      list.topAnchor.constraint(equalTo: search.bottomAnchor, constant: 16), list.leadingAnchor.constraint(equalTo: side.leadingAnchor, constant: 12), list.trailingAnchor.constraint(equalTo: side.trailingAnchor, constant: -12),
+      pill.topAnchor.constraint(equalTo: root.topAnchor, constant: 12), pill.leadingAnchor.constraint(equalTo: line.trailingAnchor, constant: 18),
+      pill.widthAnchor.constraint(equalToConstant: 84), pill.heightAnchor.constraint(equalToConstant: 38),
+      back.leadingAnchor.constraint(equalTo: pill.leadingAnchor, constant: 5), back.centerYAnchor.constraint(equalTo: pill.centerYAnchor),
+      fwd.trailingAnchor.constraint(equalTo: pill.trailingAnchor, constant: -5), fwd.centerYAnchor.constraint(equalTo: pill.centerYAnchor),
+      bar.centerXAnchor.constraint(equalTo: pill.centerXAnchor), bar.centerYAnchor.constraint(equalTo: pill.centerYAnchor), bar.widthAnchor.constraint(equalToConstant: 1), bar.heightAnchor.constraint(equalToConstant: 20),
+      titleLabel.leadingAnchor.constraint(equalTo: pill.trailingAnchor, constant: 18), titleLabel.centerYAnchor.constraint(equalTo: pill.centerYAnchor),
+      scroll.topAnchor.constraint(equalTo: pill.bottomAnchor, constant: 14), scroll.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+      scroll.leadingAnchor.constraint(equalTo: line.trailingAnchor), scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+      doc.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor), doc.trailingAnchor.constraint(equalTo: scroll.contentView.trailingAnchor), doc.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
+      content.topAnchor.constraint(equalTo: doc.topAnchor), content.leadingAnchor.constraint(equalTo: doc.leadingAnchor), content.trailingAnchor.constraint(equalTo: doc.trailingAnchor), content.bottomAnchor.constraint(equalTo: doc.bottomAnchor),
+    ])
   }
 
+  // ---- 部品 ----
+  func text(_ s: String, _ size: CGFloat, _ color: NSColor = Palette.text, weight: NSFont.Weight = .regular) -> NSTextField {
+    let l = NSTextField(wrappingLabelWithString: s); l.font = .systemFont(ofSize: size, weight: weight); l.textColor = color; l.isSelectable = false; return l
+  }
+  func header(_ s: String) { let h = text(s, 15, Palette.text, weight: .semibold); if let last = content.arrangedSubviews.last { content.setCustomSpacing(26, after: last) }; content.addArrangedSubview(h) }
+  func note(_ s: String) { let n = text(s, 12, Palette.faint); add(n) }
+  func add(_ v: NSView) { content.addArrangedSubview(v); v.translatesAutoresizingMaskIntoConstraints = false; v.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -80).isActive = true }
+  // 行：左に名前と説明、右に操作
+  func row(_ title: String, _ detail: String? = nil, _ accessory: NSView? = nil, icon: NSView? = nil) -> NSView {
+    let v = NSView()
+    let t = text(title, 14.5); let texts = NSStackView(views: [t]); texts.orientation = .vertical; texts.alignment = .leading; texts.spacing = 2
+    if let d = detail, !d.isEmpty { texts.addArrangedSubview(text(d, 12.5, Palette.sub)) }
+    let h = NSStackView(views: (icon.map { [$0] } ?? []) + [texts]); h.spacing = 12; h.alignment = .centerY
+    for x in [h, texts] as [NSView] { x.translatesAutoresizingMaskIntoConstraints = false }
+    v.addSubview(h)
+    var cs = [h.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 18), h.topAnchor.constraint(equalTo: v.topAnchor, constant: 12), h.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -12),
+              v.heightAnchor.constraint(greaterThanOrEqualToConstant: 52)]
+    if let a = accessory {
+      a.translatesAutoresizingMaskIntoConstraints = false; v.addSubview(a)
+      a.setContentHuggingPriority(.required, for: .horizontal); a.setContentCompressionResistancePriority(.required, for: .horizontal)
+      cs += [a.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -18), a.centerYAnchor.constraint(equalTo: v.centerYAnchor), h.trailingAnchor.constraint(lessThanOrEqualTo: a.leadingAnchor, constant: -16)]
+    } else { cs.append(h.trailingAnchor.constraint(lessThanOrEqualTo: v.trailingAnchor, constant: -18)) }
+    NSLayoutConstraint.activate(cs)
+    return v
+  }
+  // 丸い角の箱に行を並べ、間に細い線を引く
+  func group(_ items: [NSView]) {
+    let box = NSStackView(); box.orientation = .vertical; box.spacing = 0
+    box.wantsLayer = true; box.layer?.backgroundColor = NSColor(white: 1, alpha: 0.045).cgColor; box.layer?.cornerRadius = 12; box.layer?.cornerCurve = .continuous
+    for (i, it) in items.enumerated() {
+      if i > 0 { let s = NSView(); s.wantsLayer = true; s.layer?.backgroundColor = NSColor(white: 1, alpha: 0.07).cgColor; box.addArrangedSubview(s); s.translatesAutoresizingMaskIntoConstraints = false; s.heightAnchor.constraint(equalToConstant: 1).isActive = true; s.widthAnchor.constraint(equalTo: box.widthAnchor, constant: -36).isActive = true }
+      box.addArrangedSubview(it); it.translatesAutoresizingMaskIntoConstraints = false; it.widthAnchor.constraint(equalTo: box.widthAnchor).isActive = true
+    }
+    add(box)
+  }
+  func kbd(_ s: String) -> NSTextField { let l = text(s, 13, Palette.sub, weight: .medium); l.font = .monospacedSystemFont(ofSize: 13, weight: .medium); return l }
+  func noServer() { note("動いているサーバーがありません。プロジェクトのサイトを開いてから、もう一度開いてください。") }
+
+  // ---- 項目を出す ----
+  func show(_ key: String, record: Bool = true) {
+    current = key
+    if record { history = Array(history.prefix(pos + 1)) + [key]; pos = history.count - 1 }
+    back.isEnabled = pos > 0; fwd.isEnabled = pos < history.count - 1
+    back.alphaValue = back.isEnabled ? 1 : 0.35; fwd.alphaValue = fwd.isEnabled ? 1 : 0.35
+    for r in rows { r.selected = r.key == key }
+    serverRow.selected = false
+    titleLabel.stringValue = SettingsController.sections.joined().first { $0.key == key }?.title ?? ""
+    content.arrangedSubviews.forEach { $0.removeFromSuperview() }
+    switch key {
+    case "general": general()
+    case "projects": projects()
+    case "look": look()
+    case "terminal": terminal()
+    case "keys": keys()
+    case "notify": notify()
+    default: break
+    }
+    scroll.contentView.scroll(to: .zero)
+  }
+  @objc func goBack() { if pos > 0 { pos -= 1; show(history[pos], record: false) } }
+  @objc func goFwd() { if pos < history.count - 1 { pos += 1; show(history[pos], record: false) } }
   func refresh() {
-    window?.title = localized("設定", "Settings")
-    languagePop.selectItem(at: AppLanguage.code == "en" ? 1 : 0)
-    for (label, text) in headings { label.stringValue = text() }
-    if let index = TermPrefs.sizes.firstIndex(of: 12.5) { fontPop.item(at: index)?.title = localized("12.5（標準）", "12.5 (Default)") }
-    translucent.title = localized("窓を透かす（後ろの壁紙をぼかして見せる。少し重くなります）", "Blur the background (may slow down the app)")
-    optMeta.title = localized("Option キーを Meta キーとして使う（シェルで ⌥B・⌥F などを使うとき）", "Use Option as Meta for shell shortcuts such as ⌥B and ⌥F")
-    themeBtn.title = localized("見た目と色…", "Appearance…")
-    noteBtn.title = localized("お知らせ…", "Notifications…")
-    verBtn.title = localized("新しい版・自動の更新…", "Updates…")
-    translucent.state = Palette.translucent ? .on : .off
-    optMeta.state = TermPrefs.optionMeta ? .on : .off
-    fontPop.selectItem(at: TermPrefs.sizes.firstIndex(of: TermPrefs.fontSize) ?? 2)
-    let ok = main?.sitePane() != nil
-    for b in [themeBtn, noteBtn, verBtn] { b.isEnabled = ok }
-    siteNote.stringValue = ok ? localized("見た目・お知らせ・自動の更新は、サイトの中の設定を開きます。どのプロジェクトで変えても、すべてに効きます。", "Appearance, notifications, and automatic updates open in the dashboard. Changes apply to all projects.") : localized("サイトの面がないので開けません。プロジェクトのサイトを開いてから選んでください。", "Open a project dashboard to access these settings.")
+    let n = Backend.projects().filter { $0.running }.count
+    serverRow.sub.stringValue = n > 0 ? "\(n) 件動いています" : "止まっています"
+    show(current, record: false)
   }
   func windowDidBecomeKey(_ notification: Notification) { refresh() }
 
-  @objc func changed() {
-    UserDefaults.standard.set(TermPrefs.sizes[max(0, fontPop.indexOfSelectedItem)], forKey: "termFontSize")
-    UserDefaults.standard.set(optMeta.state == .on, forKey: "termOptionMeta")
-    if (translucent.state == .on) != Palette.translucent { main?.setTranslucent(translucent.state == .on) }
-    main?.applyTermPrefs()
+  // 検索：名前と言葉で一覧を絞る。Enter で最初の項目を開く
+  func controlTextDidChange(_ obj: Notification) {
+    let q = search.stringValue.trimmingCharacters(in: .whitespaces).lowercased()
+    for r in rows { r.isHidden = !q.isEmpty && !r.words.contains(q) }
+    serverRow.isHidden = !q.isEmpty && !"サーバー server".contains(q)
   }
-  // サイトの中の設定の窓を、サイトの面で開く
+  func control(_ control: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
+    if sel == #selector(NSResponder.insertNewline(_:)), let r = rows.first(where: { !$0.isHidden }) { show(r.key); return true }
+    return false
+  }
+
+  // ---- 一般 ----
+  func general() {
+    let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
+    let status = text("確かめています…", 12.5, Palette.sub)
+    let icon = NSImageView(image: appIcon(40)); icon.translatesAutoresizingMaskIntoConstraints = false
+    icon.widthAnchor.constraint(equalToConstant: 40).isActive = true; icon.heightAnchor.constraint(equalToConstant: 40).isActive = true
+    let check = ActionButton("今すぐ確かめる") {}
+    let top = row("Retriever \(ver)", nil, check, icon: icon)
+    if let texts = (top.subviews.first as? NSStackView)?.arrangedSubviews.last as? NSStackView { texts.addArrangedSubview(status) }
+    let prefs = LocalAPI.prefs()
+    let auto = ActionSwitch(prefs["autoUpdate"] as? Bool ?? true) { on in LocalAPI.call("/prefs", post: ["autoUpdate": on]) { _ in } }
+    group([top, row("自動で新しい版にする", "起動して1分後と6時間ごとに、GitHub のリリースを確かめて入れ直します", auto)])
+    func paint(_ j: [String: Any]?) {
+      guard let j = j else { status.stringValue = "サーバーが動いていないので確かめられません"; check.isEnabled = false; auto.isEnabled = false; return }
+      let cur = j["current"] as? String ?? "", lat = j["latest"] as? String ?? "", err = j["error"] as? String ?? ""
+      status.stringValue = (j["busy"] as? Bool == true) ? "確かめています…" : !err.isEmpty ? err : lat.isEmpty ? "スキル v\(cur)" : cur == lat ? "スキル v\(cur) は最新です" : "スキル v\(cur)（最新は v\(lat)）"
+      check.isEnabled = true
+    }
+    check.run = { status.stringValue = "確かめています…"; LocalAPI.call("/update", post: [:]) { paint($0) } }
+    LocalAPI.call("/update") { paint($0) }
+    header("Dock")
+    group([row("Dock に置く", "アプリを閉じたあとも、Dock から開けるようにします", ActionButton("Dock に追加") { (NSApp.delegate as? AppDelegate)?.pinToDockMenu() })])
+  }
+
+  // ---- プロジェクト ----
+  func projects() {
+    let list = Backend.projects()
+    let n = list.filter { $0.running }.count
+    note(n > 0 ? "\(list.count) 件のうち \(n) 件のサーバーが動いています。止まっているものは、開くとその場で起動します。" : "一度起動したプロジェクトの一覧です。開くとその場で起動します。")
+    if list.isEmpty { group([row("まだプロジェクトがありません", "下の「フォルダを選んで開く」から足してください")]) }
+    else {
+      group(list.map { p in
+        let dot = text(p.running ? "● 動いている" : "○ 止まっている", 12, p.running ? Palette.c(72, 195, 105) : Palette.faint)
+        let open = ActionButton("開く") { [weak self] in self?.main?.openProjectInNewTab(p.root); self?.window?.close() }
+        let acc = NSStackView(views: [dot, open]); acc.spacing = 14; acc.alignment = .centerY
+        return row(p.title, p.root.replacingOccurrences(of: Backend.home.path, with: "~"), acc)
+      })
+    }
+    header("追加")
+    group([row("フォルダを選んで開く", "git を使っていないフォルダも開けます", ActionButton("選ぶ…") { [weak self] in self?.window?.close(); self?.main?.openFolderInNewTab() })])
+  }
+
+  // ---- 見た目 ----
+  func look() {
+    group([row("窓を透かす", "後ろの壁紙をぼかして見せます。少し重くなります", ActionSwitch(Palette.translucent) { [weak self] on in self?.main?.setTranslucent(on) })])
+    header("サイト")
+    let ok = main?.sitePane() != nil
+    let b = ActionButton("サイトで開く…") { [weak self] in self?.runInSite("typeof openTheme === 'function' && openTheme()") }; b.isEnabled = ok
+    group([row("色と背景", "サイトのアクセントの色と背景の色合い。すべてのプロジェクトで共通です", b)])
+    if !ok { note("サイトの面がないので開けません。プロジェクトのサイトを開いてから選んでください。") }
+  }
+
+  // ---- ターミナル ----
+  func terminal() {
+    let pop = NSPopUpButton(); pop.controlSize = .large
+    pop.addItems(withTitles: TermPrefs.sizes.map { $0 == 12.5 ? "12.5（標準）" : String(format: "%g", $0) })
+    pop.selectItem(at: TermPrefs.sizes.firstIndex(of: TermPrefs.fontSize) ?? 2)
+    pop.target = self; pop.action = #selector(fontChanged(_:))
+    group([
+      row("文字の大きさ", nil, pop),
+      row("Option キーを Meta キーとして使う", "シェルで ⌥B・⌥F（単語ごとに動く）などを使うときにオンにします", ActionSwitch(TermPrefs.optionMeta) { [weak self] on in UserDefaults.standard.set(on, forKey: "termOptionMeta"); self?.main?.applyTermPrefs() }),
+    ])
+    header("開き方")
+    group([
+      row("選んでいる面の右に開く", nil, kbd("⌘J")),
+      row("シェル", "いつも使っているログインシェルを、そのプロジェクトのフォルダで動かします", kbd(Shell.loginShell())),
+    ])
+  }
+  @objc func fontChanged(_ p: NSPopUpButton) {
+    UserDefaults.standard.set(TermPrefs.sizes[max(0, p.indexOfSelectedItem)], forKey: "termFontSize"); main?.applyTermPrefs()
+  }
+
+  // ---- ショートカット ----
+  func keys() {
+    let k: [(String, String)] = [("新しいタブ", "⌘T"), ("ターミナルを右に開く", "⌘J"), ("右に分ける ／ 下に分ける", "⌘D ／ ⇧⌘D"), ("次の面 ／ 前の面", "⌘] ／ ⌘["),
+      ("面を広げる・戻す", "⇧⌘↩"), ("面を閉じる ／ タブを閉じる", "⌘W ／ ⇧⌘W"), ("タブを移る", "⌘1〜⌘9"), ("プロジェクトを選ぶ", "⌘P"),
+      ("フォルダを選んで開く", "⌘O"), ("ブラウザで開く", "⇧⌘O"), ("なんでも探す", "⌘K"), ("読み直す", "⌘R"), ("設定", "⌘,")]
+    group(k.map { row($0.0, nil, kbd($0.1)) })
+  }
+
+  // ---- お知らせ ----
+  func notify() {
+    guard LocalAPI.base() != nil else { return noServer() }
+    let n = LocalAPI.prefs()["notify"] as? [String: Any] ?? [:]
+    let kinds: [(String, String, String)] = [("ai", "AI の作業が終わったとき", "Claude Code・Codex が指示待ちになったとき"), ("sites", "本番が変わったとき", "応答しなくなった・戻った・版が変わった"),
+      ("github", "GitHub が動いたとき", "PR が出た・マージされた・既定のブランチが進んだ"), ("local", "手元が変わったとき", "新しいコミットができた・ブランチが変わった"), ("docs", "資料が直されたとき", "")]
+    var subs: [ActionSwitch] = []
+    let on = ActionSwitch(n["on"] as? Bool ?? false) { v in LocalAPI.call("/prefs", post: ["notify": ["on": v]]) { _ in }; subs.forEach { $0.isEnabled = v } }
+    group([row("お知らせを受け取る", "その画面を見ていないときに、Mac の通知センターに出します", on)])
+    header("知らせること")
+    group(kinds.map { k in
+      let s = ActionSwitch(n[k.0] as? Bool ?? (k.0 != "docs")) { v in LocalAPI.call("/prefs", post: ["notify": [k.0: v]]) { _ in } }
+      s.isEnabled = on.state == .on; subs.append(s)
+      return row(k.1, k.2, s)
+    })
+    header("試す")
+    group([row("試しに1件出す", "出ないときは、システム設定 → 通知 →「スクリプトエディタ」の通知をオンにしてください", ActionButton("出す") { LocalAPI.call("/notify-test", post: [:]) { _ in } })])
+  }
+
+  // サイトの中の設定を、サイトの面で開く
   func runInSite(_ js: String) {
     guard let m = main, let p = m.sitePane() else { return refresh() }
     window?.close()
     m.window?.makeKeyAndOrderFront(nil); m.focus(p)
     p.web.evaluateJavaScript(js)
   }
-  @objc func openTheme() { runInSite("typeof openTheme === 'function' && openTheme()") }
-  @objc func openNote() { runInSite("typeof openNote === 'function' && openNote()") }
-  @objc func openVer() { runInSite("typeof openVer === 'function' && (openVer(), typeof verLoad === 'function' && verLoad(true))") }
 }
 
 // ---- 小さな部品 ----
@@ -1321,6 +1592,13 @@ final class MainController: NSWindowController, NSWindowDelegate, NSMenuItemVali
   @objc func openFolder() { if let p = currentTab?.active { pickFolder(for: p) } }
   @objc func showLauncher() { currentTab?.active?.launcher() }
   @objc func openTerminalAction() { openTerminal(beside: currentTab?.active) }
+  // 設定の窓から：プロジェクトを新しいタブで開く・フォルダを選んで新しいタブで開く
+  func openProjectInNewTab(_ root: String) { addTab([root]); selectTab(tabs.count - 1); window?.makeKeyAndOrderFront(nil); save() }
+  func openFolderInNewTab() {
+    window?.makeKeyAndOrderFront(nil)
+    let t = addTab([nil]); selectTab(tabs.count - 1)
+    if let p = t.panes.first { pickFolder(for: p) }
+  }
   @objc func openBrowser() { currentTab?.active?.openBrowser() }
   @objc func toggleSide() { currentTab?.active?.web.evaluateJavaScript("typeof setSide === 'function' && setSide(!document.body.classList.contains('side-off'))") }
   @objc func openGuide() { currentTab?.active?.web.evaluateJavaScript("typeof openGuide === 'function' && openGuide()") }
