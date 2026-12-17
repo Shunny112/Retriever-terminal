@@ -49,6 +49,8 @@ globalThis.retrieverEnglish = {
   "git・本番・GitHub を今すぐ確かめる": "Check Git, production, and GitHub now",
   "今すぐ確かめる": "Check now",
   "確かめる": "Refresh",
+  "確かめました": "Checked",
+  "確かめられませんでした": "Could not check",
   "お知らせはオンですが、このプロジェクトのページではまだ許可されていません": "Notifications are on, but this project still needs permission",
   "お知らせを許可": "Allow notifications",
   "お知らせ：オフ": "Notifications off",

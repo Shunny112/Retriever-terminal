@@ -1500,7 +1500,14 @@ $("#term-pick").onclick = () => termPop.hidden ? openTermPop() : closeTermPop();
 document.addEventListener("pointerdown", e => { if (!termPop.hidden && !termPop.contains(e.target) && !$("#term-pick").contains(e.target)) closeTermPop(); });
 termPop.addEventListener("keydown", e => { if (e.key === "Escape") { closeTermPop(); $("#term-pick").focus(); } });
 termUi();
-$("#refresh").onclick = async () => { const b = $("#refresh"), l = $("#refresh-l"); b.disabled = true; b.classList.add("spin"); l.textContent = "確かめています…"; try { await fetch("/refresh", { method: "POST" }); } catch {} setTimeout(() => { b.disabled = false; b.classList.remove("spin"); l.textContent = "確かめる"; }, 1500); };
+// 押した瞬間に回し始め、サーバーが git・本番・GitHub を確かめ終わるまで回す（終わった結果は自動の更新で届く）
+$("#refresh").onclick = async () => {
+  const b = $("#refresh"), l = $("#refresh-l"); if (b.disabled) return;
+  b.disabled = true; b.classList.add("spin"); l.textContent = "確かめています…";
+  const t0 = performance.now(); let ok = false;
+  try { ok = (await fetch("/refresh", { method: "POST" })).ok; } catch {}
+  setTimeout(() => { b.disabled = false; b.classList.remove("spin"); l.textContent = ok ? "確かめました" : "確かめられませんでした"; setTimeout(() => { if (!b.disabled) l.textContent = "確かめる"; }, 1500); }, Math.max(0, 400 - (performance.now() - t0)));
+};
 const SIDE_KEY = "side-off";
 // 左の一覧をしまう・出す。上の帯のいちばん左のボタン、⌘B（Windows・Linux は Ctrl+B）、⌘K から切り替える。
 // ¥ のようにキーボードによって無いキーは案内に出さない
