@@ -74,7 +74,7 @@ const term = new Terminal({
   // 文字は Menlo 12pt、行の高さは文字の 1.05 倍。カーソルは細い縦棒で点滅。色は落ち着いた紫がかった暗い地
   fontFamily: 'Menlo, "RetrieverCJK", "Hiragino Sans", monospace', fontSize: 12, lineHeight: 1.05, letterSpacing: 0,
   cursorBlink: true, cursorStyle: "bar", cursorWidth: 2, cursorInactiveStyle: "outline",
-  scrollback: 10000, macOptionClickForcesSelection: true, drawBoldTextInBrightColors: false,
+  scrollback: 4000, macOptionClickForcesSelection: true, drawBoldTextInBrightColors: false,
   theme: {
     background: "#1c1c2b", foreground: "#d6cbe6", cursor: "#c9a1f0", cursorAccent: "#171122",
     selectionBackground: "#372a52", selectionForeground: "#ede6f7",
@@ -119,7 +119,7 @@ if (new URLSearchParams(location.search).get("gpu") !== "0" && gpuOk()) {
   gl = addon("webgl", () => { const g = new WebglAddon.WebglAddon(); g.onContextLoss(() => { try { g.dispose(); } catch (e) {} gl = null; }); return g; });
 }
 // 画像の表示: imgcat などの iTerm2 のインライン画像（OSC 1337）と sixel。大きすぎる画像は出さない（4096×4096 画素まで・1 枚 20MB まで・ためておくのは 64MB まで）
-addon("image", () => new ImageAddon.ImageAddon({ pixelLimit: 16777216, iipSizeLimit: 20000000, sixelSizeLimit: 25000000, storageLimit: 64, showPlaceholder: true, enableSizeReports: true }));
+addon("image", () => new ImageAddon.ImageAddon({ pixelLimit: 16777216, iipSizeLimit: 20000000, sixelSizeLimit: 25000000, storageLimit: 16, showPlaceholder: true, enableSizeReports: true }));
 // 検索（⌘F）。見つかった所に印を付け、何件目かを出す。使えないときは ⌘F で何もしない
 const search = addon("search", () => new SearchAddon.SearchAddon({ highlightLimit: 2000 }));
 

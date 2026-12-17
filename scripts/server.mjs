@@ -20,6 +20,8 @@ import { createUpdater, readVersion } from "./update.mjs";
 import { createIntegrations } from "./integrations.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+// 自分で起動するサーバーは、メモリを小さく使う設定で動かす（若い世代の領域を1MBに、古い世代は128MBまで。実測で1つあたり約11MB減る）
+const LEAN = ["--max-old-space-size=128", "--max-semi-space-size=1"];
 const argv = process.argv.slice(2);
 const arg = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; };
 const ROOT = projectRoot(arg("--project") || process.env.DEV_STATUS_PROJECT || process.cwd());
@@ -792,7 +794,7 @@ async function startProject(root) {
   const cur = running(root); if (cur && cur.build === BUILD) return cur.url;
   const dir = path.join(root, ".dev-status"); fs.mkdirSync(dir, { recursive: true });
   const log = fs.openSync(path.join(dir, "server.log"), "w");
-  spawn(process.execPath, [path.join(here, "server.mjs"), "--project", root], { detached: true, stdio: ["ignore", log, log] }).unref();
+  spawn(process.execPath, [...LEAN, path.join(here, "server.mjs"), "--project", root], { detached: true, stdio: ["ignore", log, log] }).unref();
   fs.closeSync(log);
   for (let i = 0; i < 50; i++) { await new Promise(r => setTimeout(r, 200)); const s = running(root); if (s && s.build === BUILD) return s.url; }
   throw new Error(`起動できませんでした。${path.join(dir, "server.log")} を見てください。`);
@@ -835,7 +837,7 @@ function watchSelf() {
   const args = []; const a = process.argv.slice(2);
   for (let i = 0; i < a.length; i++) { if (a[i] === "--port") { i++; continue; } args.push(a[i]); }
   const out = fs.openSync(path.join(DATA, "server.log"), "a");
-  spawn(process.execPath, [path.join(here, "server.mjs"), ...args, "--port", String(PORT)], { detached: true, stdio: ["ignore", out, out], env: process.env }).unref();
+  spawn(process.execPath, [...LEAN, path.join(here, "server.mjs"), ...args, "--port", String(PORT)], { detached: true, stdio: ["ignore", out, out], env: process.env }).unref();
   fs.closeSync(out);
   clearInterval(selfTimer);
 }

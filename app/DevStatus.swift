@@ -559,6 +559,24 @@ final class SettingsController: NSWindowController, NSWindowDelegate, NSTextFiel
   var history: [String] = [], pos = -1
   var current = "general"
   var builtLanguage = AppLanguage.code
+  // 設定の窓を作り直すかどうかを決める印。窓が前に出るたびに作り直すと、操作の途中で部品（色のパネルとつながった色の見本など）が
+  // 壊れたり、保存が終わる前の古い値に戻って見えたり、スクロールが一番上に戻ったりするため、中身が変わったときだけ作り直す。
+  var lastSig = ""
+  // サイトの好みを変えた直後の値。サーバーに保存が届くまでの間も、この値を見せる（8秒たつと、保存された値だけを見る）
+  var prefOverride: [String: (String, Date)] = [:]
+  func sitePrefs() -> [String: Any] {
+    prefOverride = prefOverride.filter { Date().timeIntervalSince($0.value.1) < 8 }
+    var p = LocalAPI.prefs(); for (k, v) in prefOverride { p[k] = v.0 }
+    return p
+  }
+  func stateSig() -> String {
+    let reg = (try? Data(contentsOf: Backend.regDir.appendingPathComponent("projects.json"))) ?? Data()
+    let prefs = sitePrefs().sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ";")
+    let run = Backend.projects().filter { $0.running }.map { $0.root }.sorted().joined(separator: "|")
+    let ud = UserDefaults.standard.dictionaryRepresentation().filter { k, _ in !(k.hasPrefix("NS") || k.hasPrefix("Apple") || k.hasPrefix("com.apple") || k.hasPrefix("tab")) }
+      .sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ";")
+    return [AppLanguage.code, current, prefs, run, String(reg.count), ud, main?.sitePane() != nil ? "1" : "0"].joined(separator: "#")
+  }
 
   convenience init(main: MainController) {
     let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 880, height: 640), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -683,7 +701,8 @@ final class SettingsController: NSWindowController, NSWindowDelegate, NSTextFiel
   func noServer() { note(localized("動いているサーバーがありません。プロジェクトのサイトを開いてから、もう一度開いてください。", "No server is running. Open a project dashboard, then come back here.")) }
 
   // ---- 項目を出す ----
-  func show(_ key: String, record: Bool = true) {
+  func show(_ key: String, record: Bool = true, keepScroll: Bool = false) {
+    let off = scroll.contentView.bounds.origin
     current = key
     if record { history = Array(history.prefix(pos + 1)) + [key]; pos = history.count - 1 }
     back.isEnabled = pos > 0; fwd.isEnabled = pos < history.count - 1
@@ -702,17 +721,20 @@ final class SettingsController: NSWindowController, NSWindowDelegate, NSTextFiel
     case "help": help()
     default: break
     }
-    scroll.contentView.scroll(to: .zero)
+    scroll.contentView.scroll(to: keepScroll ? off : .zero); scroll.reflectScrolledClipView(scroll.contentView)
+    lastSig = stateSig()
   }
   @objc func goBack() { if pos > 0 { pos -= 1; show(history[pos], record: false) } }
   @objc func goFwd() { if pos < history.count - 1 { pos += 1; show(history[pos], record: false) } }
-  func refresh() {
+  func refresh(force: Bool = false) {
     // 言語を変えたら、窓の中身を作り直す（項目の名前も変わるため）
-    if builtLanguage != AppLanguage.code { build(); search.stringValue = "" }
+    var force = force
+    if builtLanguage != AppLanguage.code { build(); search.stringValue = ""; force = true }
     window?.title = localized("設定", "Settings")
     let n = Backend.projects().filter { $0.running }.count
     serverRow.sub.stringValue = n > 0 ? localized("動いているサーバー \(n) 個", "\(n) servers running") : localized("サーバーは止まっています", "Servers are stopped")
-    show(current, record: false)
+    if !force && stateSig() == lastSig { return } // 変わっていなければ、触らない
+    show(current, record: false, keepScroll: true)
   }
   func windowDidBecomeKey(_ notification: Notification) { refresh() }
 
@@ -778,7 +800,7 @@ final class SettingsController: NSWindowController, NSWindowDelegate, NSTextFiel
     group([row(localized("窓を透かす", "Translucent window"), localized("後ろの壁紙をぼかして見せます。少し重くなります", "Blurs the wallpaper behind the window. Slightly slower"), ActionSwitch(Palette.translucent) { [weak self] on in self?.main?.setTranslucent(on) })])
     header(localized("サイト", "Dashboard"))
     // 色・背景・文字・文字の大きさ。サイトの右上の色の窓と同じもの。どのプロジェクトでも共通（prefs.json）
-    let prefs = LocalAPI.prefs(), can = main?.sitePane() != nil || LocalAPI.base() != nil
+    let prefs = sitePrefs(), can = main?.sitePane() != nil || LocalAPI.base() != nil
     let accent = SwatchRow(SettingsController.accents, selected: (prefs["accent"] as? String ?? "").lowercased(), custom: true) { [weak self] v in self?.sitePref("accent", v) }
     let bg = SwatchRow(SettingsController.backgrounds, selected: (prefs["bg"] as? String ?? "").lowercased(), custom: true) { [weak self] v in self?.sitePref("bg", v) }
     accent.setEnabled(can); bg.setEnabled(can)
@@ -801,7 +823,7 @@ final class SettingsController: NSWindowController, NSWindowDelegate, NSTextFiel
   func sizeControl() -> NSSegmentedControl {
     let seg = NSSegmentedControl(labels: SettingsController.sizes.map { $0.1 }, trackingMode: .selectOne, target: self, action: #selector(siteSizeSeg(_:)))
     seg.controlSize = .large
-    let cur = LocalAPI.prefs()["size"] as? String ?? ""
+    let cur = sitePrefs()["size"] as? String ?? ""
     seg.selectedSegment = SettingsController.sizes.firstIndex { $0.0 == cur } ?? 1
     seg.isEnabled = main?.sitePane() != nil || LocalAPI.base() != nil
     return seg
@@ -812,7 +834,7 @@ final class SettingsController: NSWindowController, NSWindowDelegate, NSTextFiel
   func fontPopup() -> NSPopUpButton {
     let pop = NSPopUpButton(); pop.controlSize = .large
     pop.addItems(withTitles: SettingsController.fonts.map { $0.1 })
-    let cur = LocalAPI.prefs()["font"] as? String ?? ""
+    let cur = sitePrefs()["font"] as? String ?? ""
     pop.selectItem(at: SettingsController.fonts.firstIndex { $0.0 == cur } ?? 0)
     pop.target = self; pop.action = #selector(siteFontChanged(_:))
     pop.isEnabled = main?.sitePane() != nil || LocalAPI.base() != nil
@@ -826,6 +848,7 @@ final class SettingsController: NSWindowController, NSWindowDelegate, NSTextFiel
   // サイトの好みを変える。サーバーに保存し（ほかのサーバーと開いている画面には、サーバーから知らせが届く）、
   // 開いているサイトの面にもその場で当てる（古い画面でも効くように、知らせを待たない）。
   func sitePref(_ key: String, _ v: String) {
+    prefOverride[key] = (v, Date()); lastSig = stateSig() // 自分で変えた分では、窓を作り直さない
     LocalAPI.call("/prefs", post: [key: v]) { _ in }
     let js = "typeof applyPrefs === 'function' ? applyPrefs({\(key): '\(v)'}) : location.reload()"
     let zoom: [String: Double] = ["s": 0.9, "l": 1.12, "xl": 1.25]
@@ -1779,7 +1802,7 @@ final class MainController: NSWindowController, NSWindowDelegate, NSMenuItemVali
   var settings: SettingsController?
   @objc func openSettings() {
     if settings == nil { settings = SettingsController(main: self) }
-    settings?.refresh(); settings?.showWindow(nil); settings?.window?.makeKeyAndOrderFront(nil)
+    settings?.refresh(force: true); settings?.showWindow(nil); settings?.window?.makeKeyAndOrderFront(nil)
   }
   // 設定の窓を、決まった欄（"look" など）を出して開く
   func openSettingsSection(_ key: String) { openSettings(); settings?.show(key) }
