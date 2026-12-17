@@ -781,15 +781,53 @@ const CID = Math.random().toString(36).slice(2, 12); // このタブの印（見
 let DOCS = CONFIG.docs || [], PINS = CONFIG.pins || [];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
-// 何度も描き直す欄は、中身が前と同じなら書き換えない（同じ HTML を入れ直すと、組み立て直し・描き直しで重くなるため）
+// 何度も描き直す欄は、中身が前と同じなら書き換えない。違うときも全部を作り直さず、変わった所（文字・属性・増えた行・減った行）だけを書き換える。
+// 作り直さないので、開いた「ほかを見る」（details）、選んでいる文字、スクロールの位置、フォーカスがそのまま残り、描き直しも軽い。
+// 英語表示のときは、画面の文字が訳されているので、訳した結果が同じなら書き換えない（language.js の uiText）。
+const morphTpl = document.createElement("template"), LANG_ATTRS = new Set(["aria-label", "title", "placeholder", "data-tip", "alt"]);
+const sameText = (cur, want) => cur === want || (window.uiText && cur === uiText(want));
+function morphAttrs(x, y) {
+  const det = x.nodeName === "DETAILS"; // 開いているかどうかは、見ている人が決めたものを残す
+  for (const a of y.attributes) if (!(det && a.name === "open")) { const c = x.getAttribute(a.name); if (c !== a.value && !(LANG_ATTRS.has(a.name) && c != null && sameText(c, a.value))) x.setAttribute(a.name, a.value); }
+  for (let i = x.attributes.length - 1; i >= 0; i--) { const n = x.attributes[i].name; if (!(det && n === "open") && !y.hasAttribute(n)) x.removeAttribute(n); }
+}
+function morphKids(a, b) {
+  let x = a.firstChild, y = b.firstChild;
+  while (y) {
+    const ny = y.nextSibling, nx = x ? x.nextSibling : null;
+    if (!x) a.appendChild(y);
+    else if (x.nodeType !== y.nodeType || x.nodeName !== y.nodeName) a.replaceChild(y, x);
+    else if (x.nodeType !== 1) { if (!sameText(x.nodeValue, y.nodeValue)) x.nodeValue = y.nodeValue; }
+    else { morphAttrs(x, y); morphKids(x, y); }
+    x = nx; y = ny;
+  }
+  while (x) { const nx = x.nextSibling; a.removeChild(x); x = nx; }
+}
 { const d = Object.getOwnPropertyDescriptor(Element.prototype, "innerHTML");
   for (const id of ["local", "now", "strip", "act-ai", "act-files", "tiles", "sites", "repos", "events", "line-tbl", "bar-tbl"]) {
     const el = document.getElementById(id); if (!el) continue; let last = null;
-    Object.defineProperty(el, "innerHTML", { configurable: true, get() { return d.get.call(this); }, set(h) { h = String(h); if (h === last) return; last = h; d.set.call(this, h); } });
+    Object.defineProperty(el, "innerHTML", { configurable: true, get() { return d.get.call(this); }, set(h) {
+      h = String(h); if (h === last) return; last = h;
+      if (!this.firstChild || !h) return d.set.call(this, h);
+      morphTpl.innerHTML = h; morphKids(this, morphTpl.content);
+    } });
   } }
+// 文字と class は、同じなら触らない（同じ値でも入れ直すと、描き直しが起きる）
+const setText = (sel, t) => { const e = $(sel); if (e && e.textContent !== t) e.textContent = t; };
+const setClass = (e, c) => { if (e.className !== c) e.className = c; };
+// ---- 状態と、描き直しの印 ----
+// 状態はまとまりごとに届く（patch）。届いたまとまりに関わる欄に印を付け、いま見えている画面の欄だけをすぐ描く。
+// ほかの画面の欄は、その画面を開いたときに描く。ページが見えていないとき（ほかのタブ・しまった窓）は、見えたときに描く。
+let lastState = null;
+const dirty = new Set();
+const SEC_PANE = { activity: "overview", events: "overview", local: "local", sites: "sites", repos: "github" };
+const SEC_OF = { activity: ["activity"], events: ["events"], local: ["local", "activity"], sites: ["sites"], siteDefs: ["sites"], repos: ["repos"], repoDefs: ["repos", "local"] };
 // ページが見えていないとき（ほかのタブ・しまった窓・アプリの別のタブ）は描かない。見えたときに最新の状態で一度だけ描く。
 const HIDDEN = () => document.visibilityState === "hidden";
-const fmt = iso => { if (!iso) return "—"; const d = new Date(iso); return d.toLocaleString("ja-JP", { month:"numeric", day:"numeric", hour:"2-digit", minute:"2-digit" }); };
+// 日時の書式は一度だけ作って使い回す（toLocaleString に毎回書式を渡すと、そのたびに作り直して重い）
+const DTF = o => { const f = new Intl.DateTimeFormat("ja-JP", o); return t => f.format(typeof t === "string" ? new Date(t) : t); };
+const fMDHM = DTF({ month:"numeric", day:"numeric", hour:"2-digit", minute:"2-digit" }), fHM = DTF({ hour:"2-digit", minute:"2-digit" }), fHMS = DTF({ hour:"2-digit", minute:"2-digit", second:"2-digit" });
+const fmt = iso => iso ? fMDHM(iso) : "—";
 const ago = iso => { if (!iso) return ""; const s = (Date.now() - new Date(iso)) / 1000; if (s < 60) return "今"; if (s < 3600) return Math.floor(s/60) + "分前"; if (s < 86400) return Math.floor(s/3600) + "時間前"; return Math.floor(s/86400) + "日前"; };
 let seenEvents = null;
 
@@ -808,6 +846,12 @@ function showTab(name, push) {
   document.querySelectorAll(".tabs button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
   localStorage.setItem(TAB_KEY, name);
   if (push !== false) { if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name); scrollTo(0, 0); }
+  flush();
+}
+// 印の付いた欄のうち、いま見えている画面のものを描く
+function flush() {
+  if (!lastState || HIDDEN()) return;
+  for (const s of [...dirty]) if (SEC_PANE[s] === curTab) { dirty.delete(s); SECTION[s](lastState); }
 }
 function paneHide(name, h) {
   document.querySelector(`[data-pane="${name}"]`).hidden = h;
@@ -815,7 +859,7 @@ function paneHide(name, h) {
   if (h && curTab === name) showTab("overview");
 }
 document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
-const tabCount = (id, text, bad) => { const e = $(id); e.textContent = text; e.className = "n" + (bad ? " bad" : ""); };
+const tabCount = (id, text, bad) => { const e = $(id); if (e.textContent !== text) e.textContent = text; setClass(e, "n" + (bad ? " bad" : "")); };
 $("#proj").textContent = CONFIG.root;
 $("#ptitle").textContent = CONFIG.title;
 // ---- プロジェクトの切り替え ----
@@ -904,7 +948,6 @@ function fileTable(files, total) {
 }
 function renderLocal(st) {
   const defs = st.repoDefs.filter(d => d.local);
-  paneHide("local", !defs.length);
   $("#local").innerHTML = defs.map(d => {
     const r = st.local[d.key]; if (!r) return `<div class="card"><h3 translate="no">${esc(d.name)}</h3><p class="sub">確かめています</p></div>`;
     if (r.error) return `<div class="card"><h3 translate="no">${esc(d.name)}</h3><p class="ng">読み取れませんでした：${esc(r.error)}</p></div>`;
@@ -925,7 +968,6 @@ const agentName = a => AGENT[a.agent] + (a.sub ? "（サブエージェント）
 function sessState(s) { if (s.state === "idle") return ["指示待ち", "sub"]; return secs(s.lastAt) < 90 ? ["作業中", "ok"] : ["動きなし（" + ago(s.lastAt) + "から）", "sub"]; }
 function renderActivity(st) {
   const a = st.activity; if (!a) return;
-  if (typeof noteAi === "function" && a.on.agents) noteAi(a);
   hide("#sec-act", !a.on.files && !a.on.agents);
   const lastAi = a.actions[0]?.at || "", working = a.sessions.some(s => s.state !== "idle" && secs(s.lastAt) < 90);
   const last = [a.lastSave, lastAi].filter(Boolean).sort().pop() || "", idle = secs(last);
@@ -934,15 +976,15 @@ function renderActivity(st) {
   const bits = [];
   if (a.on.files) bits.push(`最後の保存 ${lastFile ? `${ago2(lastFile.at)}（<span class="mono">${esc(lastFile.path)}</span>）` : "—"}`);
   if (a.on.agents) bits.push(`AI の最後の操作 ${lastAi ? `${ago2(lastAi)}（<span translate="no">${esc(a.actions[0].text)}</span>）` : "—"}`);
-  $("#now").className = "now " + cls;
+  setClass($("#now"), "now " + cls);
   $("#now").innerHTML = `<span><span class="dot"></span><b>${label}</b></span><span class="sub">${bits.join("　")}</span>`;
   // 12時間の帯（10分ごと）
   const rows = [];
-  const cell = (k, v, max, color, what) => `<i title="${new Date(k).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" })}〜 ${what} ${v}回" style="${v ? `background:${color};opacity:${(0.35 + 0.65 * Math.min(1, v / max)).toFixed(2)}` : ""}"></i>`;
+  const cell = (k, v, max, color, what) => `<i title="${fHM(k)}〜 ${what} ${v}回" style="${v ? `background:${color};opacity:${(0.35 + 0.65 * Math.min(1, v / max)).toFixed(2)}` : ""}"></i>`;
   const m0 = Math.max(1, ...a.bins.map(b => b[1])), m1 = Math.max(1, ...a.bins.map(b => b[2]));
   if (a.on.files) rows.push(`<div class="row"><span>ファイルの保存</span><div class="cells">${a.bins.map(b => cell(b[0], b[1], m0, "#5aa9ff", "保存")).join("")}</div></div>`);
   if (a.on.agents) rows.push(`<div class="row"><span>AI の操作</span><div class="cells">${a.bins.map(b => cell(b[0], b[2], m1, "#ff6363", "操作")).join("")}</div></div>`);
-  const t = i => new Date(a.bins[i][0]).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" });
+  const t = i => fHM(a.bins[i][0]);
   $("#strip").innerHTML = rows.join("") + `<div class="axis"><span>${t(0)}</span><span>${t(24)}</span><span>${t(48)}</span><span>今</span></div><p class="vnote">直近12時間を10分ごとに区切り、動きが多いほど濃く塗っています。</p>`;
   // AI
   if (a.on.agents) {
@@ -950,7 +992,7 @@ function renderActivity(st) {
     const live = a.sessions.filter(s => s.state !== "idle"), waiting = a.sessions.filter(s => s.state === "idle");
     const ses = live.map(sesRow).join("") || `<tr><td colspan="4" class="empty">${a.sessions.length ? "いま動いている AI はありません。" : "この6時間に、このプロジェクトで動いた Claude Code・Codex はありません。"}</td></tr>`;
     const wait = waiting.length ? `<details class="more"><summary>指示待ちのセッション ${waiting.length}件を見る</summary><table><tbody>${waiting.map(sesRow).join("")}</tbody></table></details>` : "";
-    const acts = a.actions.slice(0, 10).map(x => `<li><time>${new Date(x.at).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</time><span><span class="tag">${esc(agentName(x))}</span> <span translate="no">${esc(x.text)}</span></span></li>`).join("")
+    const acts = a.actions.slice(0, 10).map(x => `<li><time>${fHMS(x.at)}</time><span><span class="tag">${esc(agentName(x))}</span> <span translate="no">${esc(x.text)}</span></span></li>`).join("")
       || '<li class="empty">まだ記録はありません。</li>';
     $("#act-ai").innerHTML = `<h3>AI のセッション</h3><table><thead><tr><th>AI</th><th>状態</th><th>最後の操作</th><th>時刻</th></tr></thead><tbody>${ses}</tbody></table>${wait}
       <h3>AI の操作（新しい順）</h3><ol class="ev">${acts}</ol>`;
@@ -964,9 +1006,10 @@ function renderActivity(st) {
     $("#act-files").innerHTML = `<h3>最近保存したファイル</h3><table><thead><tr><th>ファイル</th><th>種類</th><th>時刻</th></tr></thead><tbody>${tf}</tbody></table>${sum ? `<p class="lead">${sum}</p>` : ""}`;
   } else $("#act-files").innerHTML = "";
 }
-let stateDirty = false;
-document.addEventListener("visibilitychange", () => { if (HIDDEN()) return; if (stateDirty && lastState) { stateDirty = false; render(lastState); drawBars(lastState); } if (SER.length) loadSeries(); });
-setInterval(() => lastState && !HIDDEN() && renderActivity(lastState), 5000); // 「◯秒前」と状態を進める
+document.addEventListener("visibilitychange", () => { if (HIDDEN()) return; flush(); if (SER.length) loadSeries(); });
+// 「◯秒前」と「作業中・手が止まっている」を進める。5秒ごとに概要の作業の欄、30秒ごとにすべての欄（見えている画面だけ描く）
+setInterval(() => { if (!lastState || HIDDEN()) return; renderTiles(lastState); dirty.add("activity"); flush(); }, 5000);
+setInterval(() => { if (!lastState) return; for (const s in SEC_PANE) dirty.add(s); if (!HIDDEN()) { renderTiles(lastState); flush(); } }, 30000);
 
 // ---- 概要の数字 ----
 function workLabel(a) {
@@ -979,7 +1022,8 @@ function workLabel(a) {
 }
 // PR が1件もない（オープンもマージ済みもない）リポジトリ。main に直接 push する運用
 const usesNoPR = r => !(r.open || []).length && !(r.merged || []).length;
-function renderTiles(st, ghDefs) {
+function renderTiles(st) {
+  const ghDefs = st.repoDefs.filter(d => d.repo);
   const t = [], a = st.activity;
   if (a && (a.on.files || a.on.agents)) {
     const [w, c, last] = workLabel(a), live = a.sessions.filter(s => s.state !== "idle" && secs(s.lastAt) < 90).length;
@@ -1018,16 +1062,23 @@ function renderTiles(st, ghDefs) {
   $("#tiles").querySelectorAll("button").forEach(b => b.onclick = () => b.dataset.go === "overview" ? $("#sec-act").scrollIntoView({ behavior: "smooth" }) : showTab(b.dataset.go));
 }
 
-function render(st) {
-  renderActivity(st);
-  renderLocal(st);
-  paneHide("sites", !st.siteDefs.length);
-  const ghDefs = st.repoDefs.filter(d => d.repo);
-  paneHide("github", !ghDefs.length);
-  renderTiles(st, ghDefs);
-  $("#t-local").textContent = st.checked.local ? fmt(st.checked.local).split(" ").pop() : "—";
-  $("#t-sites").textContent = st.checked.sites ? fmt(st.checked.sites).split(" ").pop() : "—";
-  $("#t-repos").textContent = st.checked.repos ? fmt(st.checked.repos).split(" ").pop() : "—";
+// 状態が届いたとき。keys は変わったまとまり（null なら全部）。
+// お知らせ・タブの数字・概要の数字・確かめた時刻は、どの画面にいてもすぐ直し、欄の中身は印を付けて見えている画面だけ描く。
+function onState(st, keys) {
+  const has = k => !keys || keys.includes(k);
+  if (has("activity") && st.activity?.on.agents && typeof noteAi === "function") noteAi(st.activity);
+  if (has("events")) noteEvents(st);
+  if (has("repoDefs") || has("siteDefs")) { paneHide("local", !st.repoDefs.some(d => d.local)); paneHide("sites", !st.siteDefs.length); paneHide("github", !st.repoDefs.some(d => d.repo)); }
+  if (has("checked")) {
+    setText("#t-local", st.checked.local ? fmt(st.checked.local).split(" ").pop() : "—");
+    setText("#t-sites", st.checked.sites ? fmt(st.checked.sites).split(" ").pop() : "—");
+    setText("#t-repos", st.checked.repos ? fmt(st.checked.repos).split(" ").pop() : "—");
+  }
+  renderTiles(st);
+  for (const k of keys || Object.keys(SEC_OF)) for (const s of SEC_OF[k] || []) dirty.add(s);
+  flush();
+}
+function renderSites(st) {
   $("#sites").innerHTML = st.siteDefs.map(d => {
     const r = st.sites[d.key]; if (!r) return `<tr><td translate="no">${esc(d.name)}</td><td colspan="4" class="sub">確かめています</td></tr>`;
     let note = "";
@@ -1039,6 +1090,9 @@ function render(st) {
       <td><span>${fmt(r.since)} <span class="sub nowrap">${r.since ? "（" + ago(r.since) + "）" : ""}</span></span></td><td${note ? "" : ' class="empty-cell"'}><span>${note}</span></td></tr>`;
   }).join("");
   stackLabels($("#sites-tbl"));
+}
+function renderRepos(st) {
+  const ghDefs = st.repoDefs.filter(d => d.repo);
   $("#repos").innerHTML = ghDefs.map(d => {
     const r = st.repos[d.key] || {};
     const open = (r.open || []).map(p => `<tr><td class="num"><a href="${esc(p.url)}" target="_blank" rel="noopener">#${p.n}</a></td>
@@ -1065,13 +1119,24 @@ function render(st) {
       <p class="sub" style="margin:0;font-size:13px">${esc(d.branch)} の最新 <span class="mono">${esc(r.head?.sha || "—")}</span> <span translate="no">${esc(r.head?.msg || "")}</span> ${r.head ? "（" + fmt(r.head.at) + "）" : ""}</p>
       ${body}</div>`;
   }).join("");
-  const first = seenEvents === null;
-  const known = new Set(seenEvents || []);
-  $("#events").innerHTML = st.events.length ? st.events.map(e => `<li class="${!first && !known.has(e.at + e.text) ? "new" : ""}"><time>${fmt(e.at)}</time><span>${esc(e.text)}</span></li>`).join("")
-    : `<li class="empty">まだ変化はありません。コミット、ブランチの切り替え、PR の作成やマージ、本番の版の変更があると、ここに出ます。</li>`;
-  if (!first) st.events.filter(e => !known.has(e.at + e.text)).slice(0, 3).forEach(e => { const k = eventKind(e.text); if (k) notify(k, CONFIG.title, e.text, "ev|" + e.at + e.text); });
-  seenEvents = st.events.map(e => e.at + e.text);
+  drawBars(st);
 }
+// 変化の記録。新しく届いたものは、少しの間だけ色を付ける。お知らせは、どの画面にいても出す。
+let freshEvents = new Set(), freshTimer = null;
+function noteEvents(st) {
+  const first = seenEvents === null, known = new Set(seenEvents || []);
+  const fresh = first ? [] : st.events.filter(e => !known.has(e.at + e.text));
+  fresh.slice(0, 3).forEach(e => { const k = eventKind(e.text); if (k) notify(k, CONFIG.title, e.text, "ev|" + e.at + e.text); });
+  seenEvents = st.events.map(e => e.at + e.text);
+  if (!fresh.length) return;
+  freshEvents = new Set(fresh.map(e => e.at + e.text));
+  clearTimeout(freshTimer); freshTimer = setTimeout(() => { freshEvents = new Set(); dirty.add("events"); flush(); }, 10000);
+}
+function renderEvents(st) {
+  $("#events").innerHTML = st.events.length ? st.events.map(e => `<li class="${freshEvents.has(e.at + e.text) ? "new" : ""}"><time>${fmt(e.at)}</time><span>${esc(e.text)}</span></li>`).join("")
+    : `<li class="empty">まだ変化はありません。コミット、ブランチの切り替え、PR の作成やマージ、本番の版の変更があると、ここに出ます。</li>`;
+}
+const SECTION = { activity: renderActivity, local: renderLocal, events: renderEvents, sites: renderSites, repos: renderRepos };
 
 // ---- メモ ----
 const memoEl = $("#memo"), memoSt = $("#memo-status");
@@ -1144,7 +1209,7 @@ const css = v => getComputedStyle($(".viz")).getPropertyValue(v).trim();
 const el = (tag, attrs = {}, parent) => { const e = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (parent) parent.appendChild(e); return e; };
 const txt = (parent, x, y, s, attrs = {}) => { const t = el("text", { x, y, ...attrs }, parent); t.textContent = s; return t; };
 const niceMax = v => { const m = Math.max(v, 100) * 1.15; const p = Math.pow(10, Math.floor(Math.log10(m))); return Math.ceil(m / p * 2) / 2 * p; };
-let range = "1h", lastSeries = null, lastState = null;
+let range = "1h", lastSeries = null;
 const tip = $("#tip");
 function showTip(evt, title, rows) {
   tip.replaceChildren();
@@ -1161,7 +1226,7 @@ function showTip(evt, title, rows) {
   tip.style.left = x + "px"; tip.style.top = y + "px";
 }
 const hideTip = () => { tip.style.display = "none"; };
-const tfmt = (t, withDate) => new Date(t).toLocaleString("ja-JP", withDate ? { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" } : { hour: "2-digit", minute: "2-digit" });
+const tfmt = (t, withDate) => (withDate ? fMDHM : fHM)(t);
 const pct = v => v == null ? "—" : (v * 100).toFixed(v === 1 ? 0 : 1) + "%";
 
 function legend(id, items, box) {
@@ -1369,8 +1434,11 @@ pickDefault(); fillDocs(); if (allDocs().length) loadDoc();
 // 自動更新
 let es;
 function connect() {
-  es = new EventSource("/events?c=" + CID);
-  es.addEventListener("state", e => { const first = !lastState; lastState = JSON.parse(e.data); if (first) { setSeries(lastState); if (SER.length) loadSeries(); } if (HIDDEN()) stateDirty = true; else { render(lastState); drawBars(lastState); } $("#conn").textContent = "自動で更新中"; $("#conn").className = ""; });
+  // p=1: 変わったまとまりだけを patch で受け取る（つないだ直後は全部を state で受け取る）
+  es = new EventSource("/events?c=" + CID + "&p=1");
+  const live = () => { setText("#conn", "自動で更新中"); setClass($("#conn"), ""); };
+  es.addEventListener("state", e => { const first = !lastState; lastState = JSON.parse(e.data); if (first) { setSeries(lastState); if (SER.length) loadSeries(); } onState(lastState, null); live(); });
+  es.addEventListener("patch", e => { if (!lastState) return; const p = JSON.parse(e.data); Object.assign(lastState, p); onState(lastState, Object.keys(p)); live(); });
   es.addEventListener("memo", e => onMemoEvent(JSON.parse(e.data)));
   es.addEventListener("prefs", e => { try { applyPrefs(JSON.parse(e.data)); } catch {} });
   // サーバーが新しい版に入れ替わっていたら読み直す（メモの書きかけがあれば、先に保存してから）
@@ -1782,7 +1850,6 @@ document.addEventListener("keydown", e => {
   else if (curTab === "docs" && /^[jJ]$/.test(e.key)) docStep(1);
   else if (curTab === "docs" && /^[kK]$/.test(e.key)) docStep(-1);
 });
-setInterval(() => HIDDEN() || fetch("/state").then(r => r.json()).then(render).catch(() => {}), 60000); // 「○分前」を進める
 if (!PREFS.welcomedAt) openWz(); // まだ一度も案内を見ていない人にだけ出す
 </script>
 </body></html>

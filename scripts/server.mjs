@@ -429,12 +429,25 @@ function activityView() {
 
 // ---- 配信（SSE）----
 const clients = new Set();
-// 前に送ったのと同じ状態は送らない（画面が同じものを何度も描き直さないように）。つないだばかりの画面には /events で別に送る。
-let lastStateMsg = "";
-const send = (type, data) => { const msg = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`; if (type === "state") { if (msg === lastStateMsg) return; lastStateMsg = msg; } for (const c of clients) c.write(msg); };
+// 状態は、まとまり（sites・repos・local・events・checked・activity・siteDefs・repoDefs）ごとに、その画面へ前に送ったものと比べ、
+// 変わったまとまりだけを「patch」で送る（つないだ直後は全部を「state」で送る）。
+// patch を知らない古い画面（/events?p=1 を付けずにつないだもの）には、どこかが変わったら今まで通り全部を「state」で送る。
+const STATE_KEYS = ["sites", "repos", "local", "events", "checked", "activity", "siteDefs", "repoDefs"];
+function sendState() {
+  if (!clients.size) return;
+  const st = publicState(), part = {}; for (const k of STATE_KEYS) part[k] = JSON.stringify(st[k]);
+  let full = null;
+  for (const c of clients) {
+    const ch = STATE_KEYS.filter(k => c.sent[k] !== part[k]); if (!ch.length) continue;
+    for (const k of ch) c.sent[k] = part[k];
+    if (c.patch) c.write(`event: patch\ndata: {${ch.map(k => `"${k}":${part[k]}`).join(",")}}\n\n`);
+    else c.write(full ||= `event: state\ndata: {${STATE_KEYS.map(k => `"${k}":${part[k]}`).join(",")}}\n\n`);
+  }
+}
+const send = (type, data) => { if (type === "state") return sendState(); const msg = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`; for (const c of clients) c.write(msg); };
 // 変化はすぐ送る。続けて起きたときは 150ms に1回にまとめる（最初の1回はすぐ、続きは間をあけて最後の状態を1回）
 const PUSH_GAP = 150; let pushTimer = null, lastPush = 0;
-const pushSoon = () => { if (pushTimer) return; pushTimer = setTimeout(() => { pushTimer = null; lastPush = Date.now(); send("state", publicState()); }, Math.max(0, lastPush + PUSH_GAP - Date.now())); };
+const pushSoon = () => { if (pushTimer) return; pushTimer = setTimeout(() => { pushTimer = null; lastPush = Date.now(); sendState(); }, Math.max(0, lastPush + PUSH_GAP - Date.now())); };
 const publicState = () => ({ sites: state.sites, repos: state.repos, local: state.local, events: state.events.slice(0, 30), checked: state.checked, activity: activityView(),
   siteDefs: SITES.map(({ key, name, url, expectAccess }) => ({ key, name, url, expectAccess })),
   repoDefs: REPOS.map(({ key, name, repo, branch, path: p }) => ({ key, name, repo, branch, local: !!p })) });
@@ -880,7 +893,9 @@ const server = http.createServer(async (req, res) => {
   if (u.pathname === "/events") {
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
     res.write(`event: build\ndata: ${JSON.stringify(BUILD)}\n\n`);
-    res.write(`event: state\ndata: ${JSON.stringify(publicState())}\n\n`);
+    const st = publicState(); res.sent = {}; for (const k of STATE_KEYS) res.sent[k] = JSON.stringify(st[k]);
+    res.patch = u.searchParams.get("p") === "1";
+    res.write(`event: state\ndata: {${STATE_KEYS.map(k => `"${k}":${res.sent[k]}`).join(",")}}\n\n`);
     const cid = (u.searchParams.get("c") || "").slice(0, 40);
     clients.add(res); const ka = setInterval(() => res.write(": ka\n\n"), 25000);
     req.on("close", () => { clients.delete(res); clearInterval(ka); if (cid) focused.delete(cid); });
