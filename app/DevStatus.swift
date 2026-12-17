@@ -249,6 +249,80 @@ enum TermPrefs {
   static var js: String { "window.T && T.prefs({ fontSize: \(fontSize), optionMeta: \(optionMeta) })" }
 }
 
+// ---- ターミナルの面に入れるファイル・画像 ----
+// ドロップや ⌘V で受け取ったファイルは、シェル用に書き直した場所を入力として入れる（Enter は送らない）。
+// ファイルでない画像（クリップボードの画像・ブラウザからドラッグした画像）は、一時フォルダ（$TMPDIR/retriever-images）に PNG で保存して、その場所を入れる。
+enum TermFiles {
+  static var dir: URL { FileManager.default.temporaryDirectory.appendingPathComponent("retriever-images", isDirectory: true) }
+  static let imageTypes: [NSPasteboard.PasteboardType] = [.png, .tiff, .init("public.jpeg"), .init("public.heic"), .init("com.compuserve.gif"), .init("org.webmproject.webp")]
+
+  // シェルにそのまま渡せる書き方にする（Terminal.app と同じく、記号は \ で守る。改行などが入った名前は $'…' で書く）
+  static func quote(_ path: String) -> String {
+    let us = path.unicodeScalars
+    if us.contains(where: { $0.value < 0x20 || $0.value == 0x7f }) {
+      var out = "$'"
+      for u in us {
+        switch u {
+        case "\\": out += "\\\\"
+        case "'": out += "\\'"
+        case "\n": out += "\\n"
+        case "\t": out += "\\t"
+        case "\r": out += "\\r"
+        default: if u.value < 0x20 || u.value == 0x7f { out += String(format: "\\x%02x", u.value) } else { out.unicodeScalars.append(u) }
+        }
+      }
+      return out + "'"
+    }
+    let safe = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./,:@%+")
+    var out = ""
+    for u in us {
+      if u.value >= 0x80 || safe.contains(u) { out.unicodeScalars.append(u) } else { out += "\\"; out.unicodeScalars.append(u) }
+    }
+    return out
+  }
+
+  // Finder などから来たファイルの場所
+  static func filePaths(_ pb: NSPasteboard) -> [String] {
+    ((pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []).map { $0.path }
+  }
+  static func hasImage(_ pb: NSPasteboard) -> Bool { (pb.pasteboardItems ?? []).contains { $0.availableType(from: imageTypes) != nil } }
+
+  // 画像のデータを PNG にして保存し、その場所を返す（いくつもあれば全部）
+  static func saveImages(_ pb: NSPasteboard) -> [String] {
+    (pb.pasteboardItems ?? []).compactMap { item in
+      guard let t = item.availableType(from: imageTypes), let d = item.data(forType: t) else { return nil }
+      let png = t == .png ? d : NSBitmapImageRep(data: d)?.representation(using: .png, properties: [:])
+      return png.flatMap(save)
+    }
+  }
+  static func save(_ png: Data) -> String? {
+    guard let folder = makeDir() else { return nil }
+    let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyyMMdd-HHmmss"
+    let u = folder.appendingPathComponent("image-\(f.string(from: Date()))-\(UUID().uuidString.prefix(6).lowercased()).png")
+    return FileManager.default.createFile(atPath: u.path, contents: png, attributes: [.posixPermissions: 0o600]) ? u.path : nil
+  }
+  // ブラウザなどが「あとでファイルを渡す」形（ファイルの約束）で来たときの置き場所。1 回ごとに別のフォルダにする（名前がぶつからないように）
+  static func promiseDir() -> URL? {
+    guard let folder = makeDir() else { return nil }
+    let u = folder.appendingPathComponent("drop-" + UUID().uuidString.prefix(8).lowercased(), isDirectory: true)
+    return (try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])) != nil ? u : nil
+  }
+  private static func makeDir() -> URL? {
+    let d = dir
+    do { try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]) } catch { return nil }
+    return d
+  }
+
+  // 後始末: 1 日より前に作ったものを消す（アプリを開いたときと終わるとき）。いま使っているかもしれないので、新しいものは残す
+  static func cleanUp(olderThan age: TimeInterval = 86400) {
+    let fm = FileManager.default, limit = Date().addingTimeInterval(-age)
+    guard let items = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey]) else { return }
+    for u in items where u.lastPathComponent.hasPrefix("image-") || u.lastPathComponent.hasPrefix("drop-") {
+      if let m = (try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate, m < limit { try? fm.removeItem(at: u) }
+    }
+  }
+}
+
 // ---- 設定の窓（⌘,）----
 // 左に検索と項目の一覧、右に丸い角の箱で設定を並べる。サイトの設定（自動の更新・お知らせ）は、動いているサーバーの /prefs・/update で読み書きする
 // （サイトの画面と同じ所を変えるので、どちらで変えても合う）。
@@ -879,6 +953,70 @@ final class PaneWeb: WKWebView {
     menu.addItem(ClosureItem(title: localized("面を閉じる", "Close Pane")) { o.close(p) })
     if !p.isTerm { menu.addItem(ClosureItem(title: localized("読み直す", "Reload")) { p.reload() }) }
   }
+
+  // ---- ターミナルの面のコピー・ペースト・すべてを選択・ドロップ ----
+  // ターミナルの面だけ、アプリで受けて xterm.js に渡す。サイトの面は WKWebView のいつもの動き（webAction）のまま。
+  private var term: Pane? { pane.flatMap { $0.isTerm ? $0 : nil } }
+  private func webAction(_ sel: Selector, _ sender: Any?) {
+    guard let m = class_getInstanceMethod(WKWebView.self, sel) else { return }
+    typealias Action = @convention(c) (AnyObject, Selector, Any?) -> Void
+    unsafeBitCast(method_getImplementation(m), to: Action.self)(self, sel, sender)
+  }
+  // ⌘C: xterm.js で選んでいる文字（画面の選択は Web の選択ではないので、アプリでクリップボードに入れる）
+  @objc func copy(_ sender: Any?) {
+    guard term != nil else { return webAction(#selector(NSText.copy(_:)), sender) }
+    evaluateJavaScript("T.selection()") { r, _ in
+      guard let s = r as? String, !s.isEmpty else { return }
+      NSPasteboard.general.clearContents(); NSPasteboard.general.setString(s, forType: .string)
+    }
+  }
+  // ⌘V: 文字はいつもどおり（xterm.js がブラケットペーストで送る）。ファイル・画像だけのときは、その場所を入れる
+  @objc func paste(_ sender: Any?) {
+    if let p = term, p.pasteFiles(NSPasteboard.general) { return }
+    webAction(#selector(NSText.paste(_:)), sender)
+  }
+  override func selectAll(_ sender: Any?) {
+    guard term != nil else { return super.selectAll(sender) }
+    evaluateJavaScript("T.selectAll()")
+  }
+  override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+    if term != nil, let a = item.action, [#selector(NSText.copy(_:)), #selector(NSText.paste(_:)), #selector(NSText.selectAll(_:))].contains(a) { return true }
+    return super.validateUserInterfaceItem(item)
+  }
+
+  // ドロップ: Finder のファイルは場所を、ブラウザの画像は一時ファイルに保存してその場所を、文字はそのまま入れる
+  private func calls(_ sel: Selector) -> Bool { WKWebView.instancesRespond(to: sel) }
+  private func accepts(_ info: NSDraggingInfo) -> NSDragOperation {
+    let pb = info.draggingPasteboard
+    let ok = pb.availableType(from: [.fileURL, .string] + TermFiles.imageTypes) != nil || pb.canReadObject(forClasses: [NSFilePromiseReceiver.self], options: nil)
+    return ok ? .copy : []
+  }
+  override func draggingEntered(_ info: NSDraggingInfo) -> NSDragOperation {
+    guard term != nil else { return calls(#selector(draggingEntered(_:))) ? super.draggingEntered(info) : [] }
+    let op = accepts(info)
+    evaluateJavaScript("T.dropHint(\(!op.isEmpty))")
+    return op
+  }
+  override func draggingUpdated(_ info: NSDraggingInfo) -> NSDragOperation {
+    guard term != nil else { return calls(#selector(draggingUpdated(_:))) ? super.draggingUpdated(info) : [] }
+    return accepts(info)
+  }
+  override func draggingExited(_ info: NSDraggingInfo?) {
+    guard term != nil else { if calls(#selector(draggingExited(_:))) { super.draggingExited(info) }; return }
+    evaluateJavaScript("T.dropHint(false)")
+  }
+  override func prepareForDragOperation(_ info: NSDraggingInfo) -> Bool {
+    guard term != nil else { return calls(#selector(prepareForDragOperation(_:))) ? super.prepareForDragOperation(info) : true }
+    return true
+  }
+  override func performDragOperation(_ info: NSDraggingInfo) -> Bool {
+    guard let p = term else { return calls(#selector(performDragOperation(_:))) ? super.performDragOperation(info) : false }
+    evaluateJavaScript("T.dropHint(false)")
+    return p.dropFiles(info.draggingPasteboard)
+  }
+  override func concludeDragOperation(_ info: NSDraggingInfo?) {
+    guard term != nil else { if calls(#selector(concludeDragOperation(_:))) { super.concludeDragOperation(info) }; return }
+  }
 }
 
 // 浮かせた面を入れる小さな窓
@@ -1141,8 +1279,49 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHan
     setTitle(localized("ターミナル — ", "Terminal — ") + URL(fileURLWithPath: d).lastPathComponent)
     guard let page = Pane.termPage else { return message(localized("ターミナルの画面が見つかりません。", "Terminal resources are missing."), localized("アプリを入れ直してください（app/term がアプリに入っていません）。", "Reinstall Retriever. The app/term folder is missing from the app.")) }
     web.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
+    // ファイル・画像・ブラウザの画像（ファイルの約束）のドロップを受けられるようにする（WKWebView がもともと受ける種類に足す）
+    web.registerForDraggedTypes(Array(Set(web.registeredDraggedTypes + [.fileURL, .string] + TermFiles.imageTypes + NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) })))
     owner?.save()
   }
+
+  // ---- ターミナルにファイルの場所や文字を入れる（貼り付けと同じ扱い。Enter は送らない）----
+  func insertText(_ s: String) {
+    guard isTerm, !s.isEmpty else { return }
+    web.evaluateJavaScript("T.paste('\(Data(s.utf8).base64EncodedString())')")
+  }
+  // Terminal.app と同じく、場所はスペースで区切り、最後にもスペースを 1 つ付ける
+  func insertPaths(_ paths: [String]) { if !paths.isEmpty { insertText(paths.map(TermFiles.quote).joined(separator: " ") + " ") } }
+
+  // ⌘V で、ファイルか画像だけのときに場所を入れる。文字があれば false（いつもの貼り付けにまかせる）
+  func pasteFiles(_ pb: NSPasteboard) -> Bool {
+    let files = TermFiles.filePaths(pb)
+    if !files.isEmpty { insertPaths(files); return true }
+    if pb.availableType(from: [.string]) != nil || !TermFiles.hasImage(pb) { return false }
+    let saved = TermFiles.saveImages(pb)
+    if saved.isEmpty { NSSound.beep() } else { insertPaths(saved) }
+    return true
+  }
+
+  // ドロップされたもの: ファイル → 画像のデータ → ファイルの約束（ブラウザの画像など）→ 文字 の順に見る
+  func dropFiles(_ pb: NSPasteboard) -> Bool {
+    defer { owner?.focus(self) }
+    let files = TermFiles.filePaths(pb)
+    if !files.isEmpty { insertPaths(files); return true }
+    let saved = TermFiles.saveImages(pb)
+    if !saved.isEmpty { insertPaths(saved); return true }
+    if let promises = pb.readObjects(forClasses: [NSFilePromiseReceiver.self], options: nil) as? [NSFilePromiseReceiver], !promises.isEmpty, let to = TermFiles.promiseDir() {
+      for r in promises {
+        r.receivePromisedFiles(atDestination: to, options: [:], operationQueue: Pane.promiseQueue) { [weak self] u, err in
+          guard err == nil else { return }
+          DispatchQueue.main.async { self?.insertPaths([u.path]) }
+        }
+      }
+      return true
+    }
+    if let s = pb.string(forType: .string), !s.isEmpty { insertText(s); return true }
+    return false
+  }
+  static let promiseQueue: OperationQueue = { let q = OperationQueue(); q.qualityOfService = .userInitiated; return q }()
 
   func stopShell() {
     shell?.stop(); shell = nil
@@ -1462,10 +1641,15 @@ final class MainController: NSWindowController, NSWindowDelegate, NSMenuItemVali
     settings?.refresh()
   }
   // メニューの「窓を透かす」のチェックを、いまの値に合わせる（設定の窓で変えても合うように）
+  // ⌘K は、ターミナルの面ではターミナルの表示を消す（Terminal.app と同じ）。メニューの名前もそれに合わせる
   func validateMenuItem(_ item: NSMenuItem) -> Bool {
     if item.action == #selector(toggleTranslucent(_:)) { item.state = Palette.translucent ? .on : .off }
+    if item.action == #selector(openPalette) { item.title = keyPane?.isTerm == true ? localized("ターミナルの表示を消す", "Clear Terminal") : localized("探す", "Search") }
+    if item.action == #selector(findInTerminal) { return keyPane?.isTerm == true }
     return true
   }
+  // いま操作の対象になる面（浮かせた面が前にあれば、そちら）
+  var keyPane: Pane? { (NSApp.keyWindow as? FloatPanel)?.pane ?? currentTab?.active }
   // ターミナルの面に、文字の大きさなどを当て直す
   func applyTermPrefs() {
     for t in tabs { for p in t.panes where p.isTerm { p.web.evaluateJavaScript(TermPrefs.js) } }
@@ -1797,7 +1981,11 @@ final class MainController: NSWindowController, NSWindowDelegate, NSMenuItemVali
   @objc func openBrowser() { currentTab?.active?.openBrowser() }
   @objc func toggleSide() { currentTab?.active?.web.evaluateJavaScript("typeof setSide === 'function' && setSide(!document.body.classList.contains('side-off'))") }
   @objc func openGuide() { currentTab?.active?.web.evaluateJavaScript("typeof openGuide === 'function' && openGuide()") }
-  @objc func openPalette() { currentTab?.active?.web.evaluateJavaScript("document.getElementById('cmdk-open')?.click()") }
+  @objc func openPalette() {
+    if let p = keyPane, p.isTerm { p.web.evaluateJavaScript("window.T && T.clear()"); return }
+    currentTab?.active?.web.evaluateJavaScript("document.getElementById('cmdk-open')?.click()")
+  }
+  @objc func findInTerminal() { if let p = keyPane, p.isTerm { p.web.evaluateJavaScript("window.T && T.find()") } }
   @objc func selectTabMenu(_ sender: NSMenuItem) { selectTab(sender.tag) }
 
   // 面をクリックしたら、その面を選んでいる状態にする
@@ -1940,6 +2128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     AppUpdater.shared.start()
     main.showWindow(nil)
     main.placeLights()
+    DispatchQueue.global(qos: .utility).async { TermFiles.cleanUp() }
     NSApp.activate(ignoringOtherApps: true)
     // 通知を「Retriever」の名前で出せるように、まだ聞いていなければ、通知の許可を一度だけ求める（許可は システム設定 → 通知 で変えられる）
     UNUserNotificationCenter.current().getNotificationSettings { st in
@@ -1993,6 +2182,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     main?.save()
     for t in main?.tabs ?? [] { for p in t.panes { p.shell?.stop() } }
     for f in main?.floats ?? [] { f.pane.shell?.stop() }
+    TermFiles.cleanUp()
   }
 
   func buildMenu() {
@@ -2031,6 +2221,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     item(edit, localized("コピー", "Copy"), #selector(NSText.copy(_:)), "c")
     item(edit, localized("ペースト", "Paste"), #selector(NSText.paste(_:)), "v")
     item(edit, localized("すべてを選択", "Select All"), #selector(NSText.selectAll(_:)), "a")
+    edit.addItem(.separator())
+    item(edit, localized("ターミナルの中を探す…", "Find in Terminal…"), #selector(MainController.findInTerminal), "f", target: m)
     let view = NSMenu(title: localized("表示", "View"))
     item(view, localized("読み直す", "Reload"), #selector(MainController.reloadPane), "r", target: m)
     item(view, localized("探す", "Search"), #selector(MainController.openPalette), "k", target: m)
