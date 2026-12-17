@@ -2,8 +2,8 @@
 <html lang="ja"><head><meta charset="utf-8">
 <!-- Retriever の Mac アプリの「ターミナルの面」。文字の表示は xterm.js（vendor/）で、シェルはアプリ（Swift）が動かす。
      やり取りはアプリとこの画面の間だけで、Web サーバーは通らない。
-     この画面 → アプリ: window.webkit.messageHandlers.term.postMessage({ t: "ready" | "in" | "bin" | "size" | "title" | "link", ... })
-     アプリ → この画面: T.out(base64), T.exit(code), T.focus(), T.paste(base64), T.clear(), T.find(), T.selection(), T.selectAll(), T.dropHint(on)
+     この画面 → アプリ: window.webkit.messageHandlers.term.postMessage({ t: "ready" | "in" | "bin" | "size" | "title" | "link" | "ack", ... })
+     アプリ → この画面: T.out(base64), T.exit(code), T.focus(), T.paste(base64), T.clear(), T.find(), T.selection(), T.selectAll(), T.dropHint(on), T.active(on)
      画像の表示（iTerm2 のインライン画像と sixel）は addon-image が WebAssembly で解読するので、CSP に 'wasm-unsafe-eval' を足している（eval は許していない）。 -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'">
 <link rel="stylesheet" href="vendor/xterm.css">
@@ -40,6 +40,7 @@
 <script src="vendor/addon-web-links.js"></script>
 <script src="vendor/addon-image.js"></script>
 <script src="vendor/addon-search.js"></script>
+<script src="vendor/addon-webgl.js"></script>
 </head><body><div id="t"></div>
 <div id="find" hidden><input id="fq" spellcheck="false" autocomplete="off" autocorrect="off"><span id="fn"></span>
   <button id="fp" type="button">↑</button><button id="fx" type="button">↓</button><button id="fc" type="button">✕</button></div>
@@ -71,6 +72,12 @@ term.loadAddon(new Unicode11Addon.Unicode11Addon()); term.unicode.activeVersion 
 term.loadAddon(new WebLinksAddon.WebLinksAddon((e, uri) => { if (e.metaKey) send({ t: "link", u: uri }); }));
 term.open(document.getElementById("t"));
 fit.fit();
+// 文字は GPU（WebGL）で描く。使えないとき・GPU を失ったときは、ふつうの描き方（DOM）に戻す
+try {
+  const gl = new WebglAddon.WebglAddon();
+  gl.onContextLoss(() => { gl.dispose(); });
+  term.loadAddon(gl);
+} catch (e) { console.warn("GPU で描けないので、ふつうの描き方にします", e); }
 // 画像の表示: imgcat などの iTerm2 のインライン画像（OSC 1337）と sixel。大きすぎる画像は出さない（4096×4096 画素まで・1 枚 20MB まで・ためておくのは 64MB まで）
 try {
   term.loadAddon(new ImageAddon.ImageAddon({ pixelLimit: 16777216, iipSizeLimit: 20000000, sixelSizeLimit: 25000000, storageLimit: 64, showPlaceholder: true, enableSizeReports: true }));
@@ -83,6 +90,16 @@ term.onData(d => send({ t: "in", d }));
 term.onBinary(d => send({ t: "bin", d }));
 term.onResize(({ cols, rows }) => send({ t: "size", cols, rows }));
 term.onTitleChange(s => send({ t: "title", s: String(s).slice(0, 200) }));
+// カーソルの点滅は、この面が見えていて、窓が前にあり、フォーカスがあるときだけ（それ以外のときに描き直さないように）。
+// アプリが後ろに回っても、ページの中ではフォーカスが残ったままになるので、窓が前にあるかはアプリから T.active() で受け取る。
+let windowActive = true;
+function syncBlink() {
+  const on = windowActive && document.visibilityState === "visible" && document.hasFocus();
+  if (term.options.cursorBlink !== on) term.options.cursorBlink = on;
+}
+for (const [el, ev] of [[window, "focus"], [window, "blur"], [document, "visibilitychange"]]) el.addEventListener(ev, syncBlink);
+term.textarea?.addEventListener("focus", syncBlink); term.textarea?.addEventListener("blur", syncBlink);
+syncBlink();
 let fitTimer = 0;
 new ResizeObserver(() => { clearTimeout(fitTimer); fitTimer = setTimeout(() => { try { fit.fit(); } catch {} }, 30); }).observe(document.getElementById("t"));
 
@@ -133,7 +150,8 @@ document.getElementById("t").addEventListener("paste", e => {
   if (s) term.paste(clean(s));
 }, true);
 window.T = {
-  out(b64) { term.write(dec(b64)); },
+  // 描き終えたら、その量をアプリに知らせる（アプリはこれを見て、シェルから読む速さを合わせる）
+  out(b64) { const a = dec(b64); term.write(a, () => send({ t: "ack", n: a.length })); },
   exit(code) {
     if (ended) return; ended = true;
     if (document.documentElement.lang === "en") {
@@ -162,6 +180,8 @@ window.T = {
   selection() { return inFind() ? fq.value.slice(fq.selectionStart, fq.selectionEnd) : term.getSelection(); },
   selectAll() { if (inFind()) fq.select(); else term.selectAll(); },
   dropHint(on) { document.body.classList.toggle("drop", !!on); },
+  // 窓が前にある（キーの窓）かどうか。点滅を止める・戻すのに使う
+  active(on) { windowActive = !!on; syncBlink(); },
   // アプリの設定（⌘,）から: 文字の大きさ、Option キーを Meta にするか
   prefs(p) {
     if (p.fontSize && term.options.fontSize !== p.fontSize) term.options.fontSize = p.fontSize;

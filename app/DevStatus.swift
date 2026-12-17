@@ -141,6 +141,7 @@ final class Shell {
   private let q = DispatchQueue(label: "retriever.shell")
   private var src: DispatchSourceRead?
   private var closed = false   // q の上でだけ読み書きする
+  private var paused = false   // 読むのを止めているか（q の上でだけ読み書きする）
   var onOutput: ((Data) -> Void)?
   var onExit: ((Int32) -> Void)?
 
@@ -209,6 +210,10 @@ final class Shell {
     }
   }
 
+  // 画面が追いつかないときは pty から読むのを止める（シェル側のプログラムが書くのを待つ）。Ctrl+C などの入力は止めない
+  func pause() { q.async { guard !self.closed, !self.paused, let s = self.src, !s.isCancelled else { return }; s.suspend(); self.paused = true } }
+  func resume() { q.async { guard self.paused, let s = self.src else { return }; self.paused = false; s.resume() } }
+
   func resize(cols: Int, rows: Int) {
     q.async { [fd] in
       guard !self.closed else { return }
@@ -223,6 +228,7 @@ final class Shell {
     // 終了処理と同じキューで確認し、回収済みの PID には送らない。
     q.async {
       guard !self.closed, let source = self.src, !source.isCancelled else { return }
+      if self.paused { self.paused = false; source.resume() }  // 止めたままだと片づけ（cancel）が動かないため
       kill(self.pid, SIGHUP)
       source.cancel()
     }
@@ -1056,6 +1062,8 @@ final class FloatPanel: NSPanel, NSWindowDelegate {
     pane.paint()
   }
   func windowWillClose(_ notification: Notification) { owner?.floatClosed(self) }
+  func windowDidBecomeKey(_ notification: Notification) { pane.sendActive() }
+  func windowDidResignKey(_ notification: Notification) { pane.sendActive() }
 }
 
 // ---- 面（ペイン）：見出し ＋ 画面 ----
@@ -1066,6 +1074,9 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHan
   var shell: Shell?
   var isTerm: Bool { termDir != nil }
   private var outBuf = Data(), outQueued = false
+  // 画面に送ったが、まだ描き終えていない量。多すぎるときはシェルから読むのを止める（Ctrl+C がすぐ効くように）
+  private var unacked = 0, readPaused = false
+  private static let highWater = 262_144, lowWater = 65_536
   // 開いていた面を覚えるときの書き方（ターミナルは "term:" を付ける）
   var layoutKey: String? { termDir.map { "term:" + $0 } ?? project }
   static var termPage: URL? {
@@ -1324,24 +1335,35 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHan
   }
   static let promiseQueue: OperationQueue = { let q = OperationQueue(); q.qualityOfService = .userInitiated; return q }()
 
+  func sendActive() { if isTerm { web.evaluateJavaScript("window.T && T.active(\(window?.isKeyWindow == true))") } }
+
   func stopShell() {
     shell?.stop(); shell = nil
-    termDir = nil; outBuf = Data(); outQueued = false
+    termDir = nil; outBuf = Data(); outQueued = false; unacked = 0; readPaused = false
   }
 
   // シェルの出力は少しためてから、まとめて画面に送る（細かく送ると重くなるため）
   private func queueOutput(_ d: Data) {
     outBuf.append(d)
+    if !readPaused && unacked + outBuf.count > Pane.highWater { readPaused = true; shell?.pause() }
     if outQueued { return }
     outQueued = true
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.008) { [weak self] in self?.flushOutput() }
   }
-  private func flushOutput() {
+  private func flushOutput(all: Bool = false) {
     outQueued = false
     guard !outBuf.isEmpty else { return }
-    let chunk = outBuf.prefix(262_144); outBuf.removeFirst(chunk.count)
+    // 画面がまだ描き終えていない量が多いときは、描き終えた知らせ（ack）を待つ
+    if !all && unacked >= Pane.highWater { return }
+    let chunk = outBuf.prefix(all ? outBuf.count : 131_072); outBuf.removeFirst(chunk.count)
+    unacked += chunk.count
     web.evaluateJavaScript("T.out('\(chunk.base64EncodedString())')")
     if !outBuf.isEmpty { outQueued = true; DispatchQueue.main.async { [weak self] in self?.flushOutput() } }
+  }
+  private func acked(_ n: Int) {
+    unacked = max(0, unacked - n)
+    if readPaused && unacked + outBuf.count < Pane.lowWater { readPaused = false; shell?.resume() }
+    if !outBuf.isEmpty && !outQueued { flushOutput() }
   }
 
   private func startShell(cols: Int, rows: Int) {
@@ -1353,7 +1375,7 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHan
     s.onOutput = { [weak self] d in self?.queueOutput(d) }
     s.onExit = { [weak self] code in
       guard let self = self else { return }
-      self.flushOutput()
+      self.flushOutput(all: true)
       self.web.evaluateJavaScript("T.exit(\(code))")
     }
     shell = s
@@ -1368,11 +1390,13 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHan
       let cols = (body["cols"] as? NSNumber)?.intValue ?? 80, rows = (body["rows"] as? NSNumber)?.intValue ?? 24
       switch t {
       case "ready":
-        web.evaluateJavaScript(TermPrefs.js)
+        web.evaluateJavaScript(TermPrefs.js); sendActive()
+        unacked = 0; if readPaused { readPaused = false; shell?.resume() }
         if let s = shell { s.resize(cols: cols, rows: rows) } else { startShell(cols: cols, rows: rows) }
       case "in": if let d = body["d"] as? String { shell?.write(Data(d.utf8)) }
       case "bin": if let d = body["d"] as? String { shell?.write(Data(d.unicodeScalars.map { UInt8(truncatingIfNeeded: $0.value) })) }
       case "size": shell?.resize(cols: cols, rows: rows)
+      case "ack": if let n = (body["n"] as? NSNumber)?.intValue, n > 0 { acked(n) }
       case "title": if let s = body["s"] as? String, let dir = termDir { setTitle(s.isEmpty ? localized("ターミナル — ", "Terminal — ") + URL(fileURLWithPath: dir).lastPathComponent : s) }
       case "link": if let s = body["u"] as? String, let u = URL(string: s), ["http", "https"].contains(u.scheme ?? "") { NSWorkspace.shared.open(u) }
       default: break
@@ -1734,7 +1758,12 @@ final class MainController: NSWindowController, NSWindowDelegate, NSMenuItemVali
   func windowDidResize(_ notification: Notification) { placeLights() }
   func windowDidEndLiveResize(_ notification: Notification) { placeLights() }
   func windowDidExitFullScreen(_ notification: Notification) { placeLights() }
-  func windowDidBecomeKey(_ notification: Notification) { placeLights() }
+  func windowDidBecomeKey(_ notification: Notification) { placeLights(); termActive() }
+  func windowDidResignKey(_ notification: Notification) { termActive() }
+  // ターミナルの面に、窓が前にある（キーの窓）かを知らせる。後ろにあるときはカーソルの点滅を止めて、待機中に描き直さないようにする
+  func termActive() {
+    for p in tabs.flatMap({ $0.panes }) + floats.map({ $0.pane }) where p.isTerm { p.sendActive() }
+  }
 
   // ---- タブ ----
   @discardableResult
