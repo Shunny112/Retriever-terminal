@@ -229,7 +229,7 @@ async function checkRepo(R) {
     if (prev?.head && prev.head.sha !== head.sha) log(`${R.name}の ${R.branch} が進みました（${head.sha}: ${head.msg}）。`);
     if (prev?.releases && r.releases?.length) { const seen = new Set(prev.releases.map(x => x.tag)), nw = r.releases[0]; if (!seen.has(nw.tag) && (!prev.releases[0] || nw.at >= prev.releases[0].at)) log(`${R.name} で ${nw.tag} をリリースしました。`); }
     noteRuns(R, prev?.runs, r.runs);
-    if ((moved && prev?.head) || ciBusy(r)) heat(R.key); // push の直後と、Actions・CI が動いている間は、短い間隔で追う
+    if (moved && prev?.head) heat(R.key, true); else if (ciBusy(r)) heat(R.key); // push の直後と、Actions・CI が動いている間は、短い間隔で追う
     for (const p of r.open) { const k = R.key + "#" + p.n; if (!state.knownPRs[k]) { state.knownPRs[k] = "open"; if (prev) log(`${R.name}に PR #${p.n} が出ました（${p.title}）。`); } }
     for (const p of merged.slice(0, 30)) { const k = R.key + "#" + p.number; if (state.knownPRs[k] === "open") log(`${R.name}の PR #${p.number} がマージされました（${p.title}）。`); state.knownPRs[k] = "merged"; }
     persist();
@@ -254,10 +254,15 @@ async function peekRepo(R) {
     const changed = !!p.sig && p.sig !== out; p.sig = out; return changed;
   } catch { p.off = Date.now() + 10 * 60e3; return false; }
 }
-function heat(key) { const t = Date.now(), h = hot[key] ||= { start: t, last: t }; h.until = Math.max(h.until || 0, t + HOT_MS); }
+// 30分追っても終わらない（止まったままの Actions など）ときは、次の push までは追わない（ふだんの60秒ごとの読み取りに任せる）
+const cool = {};
+function heat(key, pushed) {
+  const t = Date.now(); if (!pushed && cool[key] > t) return; if (pushed) delete cool[key];
+  const h = hot[key] ||= { start: t, last: t }; h.until = Math.max(h.until || 0, t + HOT_MS);
+}
 async function followRepo(R) {
   const h = hot[R.key], t = Date.now(); if (!h) return;
-  if (t > h.until || t - h.start > FOLLOW_MAX) { delete hot[R.key]; return; }
+  if (t > h.until || t - h.start > FOLLOW_MAX) { if (t - h.start > FOLLOW_MAX) cool[R.key] = t + FOLLOW_MAX; delete hot[R.key]; return; }
   if (reposRunning || t - Math.max(h.last, lastRepos) < FOLLOW_MS) return;
   const cur = state.repos[R.key]; if (!cur || cur.error) return;
   h.last = t;
