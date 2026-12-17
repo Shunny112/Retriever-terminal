@@ -1472,6 +1472,8 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHan
       // 文字の大きさ（サイトの好み）。面ごと拡大・縮小する（ページの中で拡大すると、浮かぶ窓の位置がずれるため）
       if t == "zoom", let z = (body["z"] as? NSNumber)?.doubleValue { web.pageZoom = CGFloat(min(1.5, max(0.75, z))) }
       if t == "language", let code = body["language"] as? String { owner?.setLanguage(code) }
+      // サイトの「文字を変える」（⌘K）から。アプリの中では、見た目は設定の窓で変える
+      if t == "settings" { owner?.openSettingsSection(body["section"] as? String == "look" ? "look" : "general") }
     }
   }
 
@@ -1779,6 +1781,8 @@ final class MainController: NSWindowController, NSWindowDelegate, NSMenuItemVali
     if settings == nil { settings = SettingsController(main: self) }
     settings?.refresh(); settings?.showWindow(nil); settings?.window?.makeKeyAndOrderFront(nil)
   }
+  // 設定の窓を、決まった欄（"look" など）を出して開く
+  func openSettingsSection(_ key: String) { openSettings(); settings?.show(key) }
   var tabs: [Tab] = []
   var current = 0
   var currentTab: Tab? { tabs.indices.contains(current) ? tabs[current] : nil }

@@ -1526,6 +1526,8 @@ const SIZES = [["s", "小"], ["", "標準"], ["l", "大"], ["xl", "特大"]], SI
 const FONT_CSS = { mono: '"SF Mono",Menlo,"Hiragino Sans","Hiragino Kaku Gothic ProN",monospace', sans: '-apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif', maru: '"Hiragino Maru Gothic ProN","Hiragino Sans",sans-serif', mincho: '"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif' };
 const COLORS = [["赤", "#ef4f4f"], ["橙", "#f07a2a"], ["黄", "#d9a01c"], ["緑", "#28a35a"], ["青", "#2f7ae5"], ["藍", "#5b5bd6"], ["紫", "#8b5cf6"], ["桃", "#e0559b"], ["灰", "#6b6b73"]];
 const darkMq = matchMedia("(prefers-color-scheme: dark)"), themePop = $("#themepop");
+// アプリの中では、見た目と色は設定の窓（⌘,）の「見た目」で変えるので、上の帯のボタンは出さない（ブラウザでは出す）
+if (IN_APP) $("#theme-btn").hidden = true;
 // 好みはサーバー（ホームの .dev-status/prefs.json）に置く。どのプロジェクトのページでも同じになる。
 function savePref(patch) {
   Object.assign(PREFS, patch);
@@ -1804,7 +1806,7 @@ function cmdkAll() {
   items.push({ sec: "操作", t: "見た目と色を変える", r: "色・背景", run: () => openTheme() });
   items.push({ sec: "操作", t: "新しい版を確かめる", r: CONFIG.version ? "いまは v" + CONFIG.version : "", run: () => { openVer(); verLoad(true); } });
   items.push({ sec: "操作", t: "使い方を見る", r: "入れ方・操作・設定・困ったとき", run: () => openGuide() });
-  items.push({ sec: "操作", t: "文字を変える", r: "色・背景・文字", run: () => $("#theme-btn").click() });
+  items.push({ sec: "操作", t: "文字を変える", r: "色・背景・文字", run: () => IN_APP ? window.webkit.messageHandlers.retriever.postMessage({ op: "settings", section: "look" }) : $("#theme-btn").click() });
   items.push({ sec: "操作", t: "はじめの案内をもう一度見る", r: "お知らせ・見た目・資料の確認", run: () => openWz() });
   items.push({ sec: "操作", t: "プロジェクトを追加する", run: () => { openPop(); showAdd(); } });
   items.push({ sec: "操作", t: "メモを書く", r: "6", run: () => { showTab("memo"); memoEl.focus(); } });
