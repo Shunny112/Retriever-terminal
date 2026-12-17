@@ -29,7 +29,7 @@ export const STATUS_PAGES = {
 
 // 手元で動かしてよいコマンド。「読むだけ」のものに限る。設定ファイルに書かれていても、ここに無いものは動かさない
 // （他人のリポジトリの設定を開いたときに、勝手に何かを実行されないようにするため）。
-// 1件 = サブコマンドの並び + 付けてよい引数。引数は「サブコマンドごと」に決める（同じ -n でも、git log では数字を取るが git tag では別の意味になるため）。
+// 1件 = サブコマンドの並び + 付けてよい引数。引数は「サブコマンドごと」に決める（同じ -n でも、コマンドによって意味が違うため）。
 //   flags: 値を取らない引数 / values: 値を1つ取る引数（値は正規表現に合うものだけ。--x=値 の形も同じ） / positional: 位置引数の形（無ければ付けられない）
 const NUM = /^\d{1,3}$/, WORD = /^[\w.-]{1,60}$/, FIELDS = /^[\w,]{1,200}$/, TEMPLATE = /^[\w{}.\s,:|\t-]{1,200}$/;
 const sub = (...a) => (spec = {}) => ({ sub: a, ...spec });
@@ -39,7 +39,7 @@ const NPM_LS = { flags: ["--json", "--long", "--all", "-a"], values: { "--depth"
 export const READ_ONLY = {
   docker: [sub("ps")(DOCKER_LS), sub("images")(DOCKER_LS), sub("compose", "ps")(DOCKER_LS), sub("container", "ls")(DOCKER_LS), sub("version")({ values: { "--format": TEMPLATE } }), sub("info")({ values: { "--format": TEMPLATE } })],
   gh: [sub("run", "list")(GH_LIST), sub("pr", "list")(GH_LIST), sub("pr", "status")(), sub("issue", "list")(GH_LIST), sub("release", "list")(GH_LIST), sub("workflow", "list")(GH_LIST)],
-  git: [sub("status")({ flags: ["--short", "-s", "-b", "--porcelain"] }), sub("branch")({ flags: ["-a", "-r", "-v", "--list"] }), sub("log")({ flags: ["--oneline"], values: { "-n": NUM } }), sub("stash", "list")(), sub("tag")({ flags: ["--list", "-l"] }), sub("remote")({ flags: ["-v"] })],
+  // git は入れない: リポジトリの設定（.git/config や .gitattributes）に書かれたコマンドを動かすことがあり、打ち消す設定を並べても全部は塞げないため。git の状態は「手元の作業」で見られる
   vercel: [sub("ls")(), sub("list")(), sub("whoami")(), sub("project", "ls")(), sub("env", "ls")()],
   flyctl: [sub("status")(), sub("apps", "list")(), sub("releases")()],
   fly: [sub("status")(), sub("apps", "list")(), sub("releases")()],
@@ -172,9 +172,7 @@ function checkCommand(d, ROOT) {
   return new Promise(resolve => {
     const exe = findBin(d.cmd[0], ROOT);
     if (!exe) return resolve({ status: "unknown", summary: `${d.cmd[0]} が入っていません`, rows: [], missing: true });
-    // git は、リポジトリの設定（.git/config）に書かれたコマンド（core.fsmonitor など）を動かすことがある。許可リストを通ったあとで、それを打ち消す引数を付ける
-    const hard = d.cmd[0] === "git" ? ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.devNull, "-c", "core.pager=cat", "-c", "diff.external=", "-c", "core.sshCommand=false"] : [];
-    execFile(exe, [...hard, ...d.cmd.slice(1)], { cwd, timeout: 20000, maxBuffer: 2 << 20, env: { ...process.env, NO_COLOR: "1", CI: "1", GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1" } }, (e, out, err) => {
+    execFile(exe, d.cmd.slice(1), { cwd, timeout: 20000, maxBuffer: 2 << 20, env: { ...process.env, NO_COLOR: "1", CI: "1" } }, (e, out, err) => {
       if (e && e.code === "ENOENT") return resolve({ status: "unknown", summary: `${d.cmd[0]} が入っていません`, rows: [], missing: true });
       const lines = String(out || "").split("\n").map(s => s.trimEnd()).filter(Boolean);
       const body = d.skipHeader ? lines.slice(1) : lines;
