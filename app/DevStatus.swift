@@ -1472,8 +1472,8 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHan
       // 文字の大きさ（サイトの好み）。面ごと拡大・縮小する（ページの中で拡大すると、浮かぶ窓の位置がずれるため）
       if t == "zoom", let z = (body["z"] as? NSNumber)?.doubleValue { web.pageZoom = CGFloat(min(1.5, max(0.75, z))) }
       if t == "language", let code = body["language"] as? String { owner?.setLanguage(code) }
-      // サイトの「文字を変える」（⌘K）から。アプリの中では、見た目は設定の窓で変える
-      if t == "settings" { owner?.openSettingsSection(body["section"] as? String == "look" ? "look" : "general") }
+      // サイトの ⌘K（文字を変える・お知らせの設定・新しい版を確かめる）から。アプリの中では、これらは設定の窓で変える
+      if t == "settings" { let s = body["section"] as? String ?? ""; owner?.openSettingsSection(["look", "notify", "general"].contains(s) ? s : "general") }
     }
   }
 

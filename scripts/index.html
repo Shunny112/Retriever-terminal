@@ -1526,8 +1526,9 @@ const SIZES = [["s", "小"], ["", "標準"], ["l", "大"], ["xl", "特大"]], SI
 const FONT_CSS = { mono: '"SF Mono",Menlo,"Hiragino Sans","Hiragino Kaku Gothic ProN",monospace', sans: '-apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif', maru: '"Hiragino Maru Gothic ProN","Hiragino Sans",sans-serif', mincho: '"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif' };
 const COLORS = [["赤", "#ef4f4f"], ["橙", "#f07a2a"], ["黄", "#d9a01c"], ["緑", "#28a35a"], ["青", "#2f7ae5"], ["藍", "#5b5bd6"], ["紫", "#8b5cf6"], ["桃", "#e0559b"], ["灰", "#6b6b73"]];
 const darkMq = matchMedia("(prefers-color-scheme: dark)"), themePop = $("#themepop");
-// アプリの中では、見た目と色は設定の窓（⌘,）の「見た目」で変えるので、上の帯のボタンは出さない（ブラウザでは出す）
-if (IN_APP) $("#theme-btn").hidden = true;
+// アプリの中では、見た目・お知らせ・版と自動の更新は設定の窓（⌘,）にまとめるので、帯のボタンは出さない（ブラウザでは出す）
+const appSettings = section => window.webkit.messageHandlers.retriever.postMessage({ op: "settings", section });
+if (IN_APP) for (const id of ["theme-btn", "note-btn", "note-allow", "ver-btn"]) $("#" + id).hidden = true;
 // 好みはサーバー（ホームの .dev-status/prefs.json）に置く。どのプロジェクトのページでも同じになる。
 function savePref(patch) {
   Object.assign(PREFS, patch);
@@ -1639,7 +1640,7 @@ function noteUi() {
   notePop.querySelectorAll("[data-k]").forEach(c => { c.checked = !!noteCfg[c.dataset.k]; c.disabled = !live; });
   $("#note-st").textContent = live ? "オン" : "オフ"; $("#note-btn").dataset.tip = "お知らせ：" + (live ? "オン" : "オフ");
   $("#note-btn").classList.toggle("on", live);
-  $("#note-allow").hidden = !(noteCfg.on && perm === "default");
+  $("#note-allow").hidden = IN_APP || !(noteCfg.on && perm === "default");
   const m = $("#note-msg");
   m.className = "note-msg" + (perm === "denied" || perm === "unsupported" ? " ng" : "");
   m.textContent = perm === "unsupported" ? "このブラウザはお知らせに対応していません。"
@@ -1797,20 +1798,20 @@ function cmdkAll() {
   projData.list.filter(p => !p.current).forEach(p => items.push({ sec: "プロジェクト", t: p.title, s: shortPath(p.root), r: p.url ? "動いています" : "停止中・起動して開く", run: () => openProject(p.root) }));
   if (q) projData.candidates.forEach(c => items.push({ sec: "プロジェクト", t: c.title, s: shortPath(c.root), r: "追加して開く", run: () => openProject(c.root, true) }));
   const off = document.body.classList.contains("side-off");
-  items.push({ sec: "操作", t: "言語", r: "日本語 / English", run: () => openTheme() });
+  items.push({ sec: "操作", t: "言語", r: "日本語 / English", run: () => IN_APP ? appSettings("general") : openTheme() });
   items.push({ sec: "操作", t: "ターミナルで開く", r: IN_APP ? "この面の右に" : termCur() ? termCur().name : "cd をコピー", run: () => openTerm() });
   items.push({ sec: "操作", t: "今すぐ確かめる", r: "git・本番・GitHub", run: () => $("#refresh").click() });
   items.push({ sec: "操作", t: off ? "左の一覧を出す" : "左の一覧を閉じる", r: "⌘B", run: () => setSide(!off) });
   const dark = document.documentElement.dataset.theme === "dark";
   items.push({ sec: "操作", t: dark ? "ライトモードにする" : "ダークモードにする", run: () => setTheme(dark ? "light" : "dark") });
-  items.push({ sec: "操作", t: "見た目と色を変える", r: "色・背景", run: () => openTheme() });
-  items.push({ sec: "操作", t: "新しい版を確かめる", r: CONFIG.version ? "いまは v" + CONFIG.version : "", run: () => { openVer(); verLoad(true); } });
+  items.push({ sec: "操作", t: "見た目と色を変える", r: "色・背景", run: () => IN_APP ? appSettings("look") : openTheme() });
+  items.push({ sec: "操作", t: "新しい版を確かめる", r: CONFIG.version ? "いまは v" + CONFIG.version : "", run: () => { if (IN_APP) return appSettings("general"); openVer(); verLoad(true); } });
   items.push({ sec: "操作", t: "使い方を見る", r: "入れ方・操作・設定・困ったとき", run: () => openGuide() });
-  items.push({ sec: "操作", t: "文字を変える", r: "色・背景・文字", run: () => IN_APP ? window.webkit.messageHandlers.retriever.postMessage({ op: "settings", section: "look" }) : $("#theme-btn").click() });
+  items.push({ sec: "操作", t: "文字を変える", r: "色・背景・文字", run: () => IN_APP ? appSettings("look") : $("#theme-btn").click() });
   items.push({ sec: "操作", t: "はじめの案内をもう一度見る", r: "お知らせ・見た目・資料の確認", run: () => openWz() });
   items.push({ sec: "操作", t: "プロジェクトを追加する", run: () => { openPop(); showAdd(); } });
   items.push({ sec: "操作", t: "メモを書く", r: "6", run: () => { showTab("memo"); memoEl.focus(); } });
-  if (typeof openNote === "function") items.push({ sec: "操作", t: "お知らせの設定", run: () => openNote() });
+  if (typeof openNote === "function") items.push({ sec: "操作", t: "お知らせの設定", run: () => IN_APP ? appSettings("notify") : openNote() });
   return q ? items.filter(x => (x.t + " " + (x.s || "") + " " + x.sec + " " + (x.s ? "" : uiText(x.t)) + " " + uiText(x.sec)).toLowerCase().includes(q)).slice(0, 80) : items;
 }
 function cmdkRender() {
