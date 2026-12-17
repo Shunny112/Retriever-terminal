@@ -2,7 +2,8 @@
 // 使い方: node server.mjs --project <プロジェクトのフォルダ> [--port 8160]
 // - 設定は <プロジェクト>/.dev-status/config.json。無ければ detect.mjs で中身を見て作る。
 // - メモ・記録もすべて <プロジェクト>/.dev-status/ に置く（.git/info/exclude に足すので commit されない）。
-// - 手元の git は保存・commit のたびにすぐ（予備に10秒ごと）、本番のサイトを30秒ごと、GitHub の PR と既定ブランチを60秒ごとに、読み取りだけで確かめる。
+// - 手元の git は保存・commit のたびにすぐ（予備に10秒ごと）、本番のサイトを30秒ごと、GitHub の PR と既定ブランチを60秒ごと
+//   （先頭だけは15秒ごとに git ls-remote で軽く確かめ、変わったら・push したらすぐ）に、読み取りだけで確かめる。
 // - 資料のフォルダ（.md / .html）を直すと、開いている画面がすぐに読み直す。
 // - このパソコンの中からだけ開ける（127.0.0.1 で待ち受け）。依存パッケージはなく、AI のトークンも使わない。
 import "./english.js";
@@ -186,27 +187,36 @@ async function ghExtra(R, name, force, load) {
   if (!force && fetched[k] && t - fetched[k] < EXTRA_TTL[name]) return undefined;   // まだ新しい。前の値のまま
   const v = await load(); fetched[k] = t; return v;
 }
+const loadOpen = R => gh(["pr", "list", "-R", R.repo, "--state", "open", "--limit", "30", "--json", "number,title,isDraft,headRefName,updatedAt,statusCheckRollup,url"]);
+const mapOpen = open => open.map(p => ({ n: p.number, title: p.title, draft: p.isDraft, branch: p.headRefName, at: p.updatedAt, ci: ciOf(p.statusCheckRollup), url: p.url }));
+const loadRuns = async R => (await gh(["run", "list", "-R", R.repo, "--branch", R.branch, "--limit", "5", "--json", "workflowName,displayTitle,status,conclusion,createdAt,url"]))
+  .map(x => ({ name: x.workflowName || x.displayTitle || "", title: x.displayTitle || "", result: runResult(x), at: x.createdAt, url: x.url }));
+function noteRuns(R, before, after) {
+  if (!before || !after?.length) return;
+  const done = a => a.find(x => x.result !== "実行中"), now_ = done(after), was = done(before);
+  if (now_?.result === "失敗あり" && now_.url !== was?.url) log(`${R.name}の Actions が失敗しました（${now_.name}）。`);
+}
+const ciBusy = r => !!(r && ((r.runs || []).some(x => x.result === "実行中") || (r.open || []).some(p => p.ci === "実行中")));
 async function checkRepo(R) {
   const r = { error: "" }, prev = state.repos[R.key], br = encodeURIComponent(R.branch);
   const keep = k => prev?.[k];
   try {
     const [open, merged, commits] = await Promise.all([
-      gh(["pr", "list", "-R", R.repo, "--state", "open", "--limit", "30", "--json", "number,title,isDraft,headRefName,updatedAt,statusCheckRollup,url"]),
+      loadOpen(R),
       gh(["pr", "list", "-R", R.repo, "--state", "merged", "--limit", "300", "--json", "number,title,mergedAt,url"]),
       gh(["api", `repos/${R.repo}/commits?sha=${br}&per_page=10`, "--jq", "[.[] | {sha: .sha[0:7], msg: (.commit.message|split(\"\n\")[0]), author: (.commit.author.name // .author.login // \"\"), at: .commit.committer.date, url: .html_url}]"]),
     ]);
     const head = commits[0] ? { sha: commits[0].sha, msg: commits[0].msg, at: commits[0].at } : undefined;
     if (!head) throw new Error("コミットがまだありません");
     const moved = !prev?.head || prev.head.sha !== head.sha;
-    r.open = open.map(p => ({ n: p.number, title: p.title, draft: p.isDraft, branch: p.headRefName, at: p.updatedAt, ci: ciOf(p.statusCheckRollup), url: p.url }));
+    r.open = mapOpen(open);
     r.merged = merged.slice(0, 6).map(p => ({ n: p.number, title: p.title, at: p.mergedAt, url: p.url }));
     r.mergedAll = merged.map(p => p.mergedAt);
     r.head = head; r.commits = commits;
     // 追加で読むもの（Actions・リリース・30日のコミット数）。どれかが読めなくても、ほかは進める。
     const since = new Date(Date.now() - 30 * 864e5).toISOString();
     const [runs, rels, pushes] = await Promise.allSettled([
-      ghExtra(R, "runs", moved || !!prev?.runs?.some(x => x.result === "実行中"), async () => (await gh(["run", "list", "-R", R.repo, "--branch", R.branch, "--limit", "5", "--json", "workflowName,displayTitle,status,conclusion,createdAt,url"]))
-        .map(x => ({ name: x.workflowName || x.displayTitle || "", title: x.displayTitle || "", result: runResult(x), at: x.createdAt, url: x.url }))),
+      ghExtra(R, "runs", moved || !!prev?.runs?.some(x => x.result === "実行中"), () => loadRuns(R)),
       ghExtra(R, "releases", false, async () => (await gh(["api", `repos/${R.repo}/releases?per_page=5`, "--jq", "[.[] | select(.draft|not) | {tag: .tag_name, name: (.name // \"\"), at: (.published_at // .created_at), url: .html_url}]"])).slice(0, 3)),
       ghExtra(R, "pushes", moved, async () => {
         const all = [];
@@ -218,12 +228,46 @@ async function checkRepo(R) {
     // 変化の記録（初回の読み込みでは記録しない）
     if (prev?.head && prev.head.sha !== head.sha) log(`${R.name}の ${R.branch} が進みました（${head.sha}: ${head.msg}）。`);
     if (prev?.releases && r.releases?.length) { const seen = new Set(prev.releases.map(x => x.tag)), nw = r.releases[0]; if (!seen.has(nw.tag) && (!prev.releases[0] || nw.at >= prev.releases[0].at)) log(`${R.name} で ${nw.tag} をリリースしました。`); }
-    if (prev?.runs && r.runs?.length) { const done = a => a.find(x => x.result !== "実行中"), now_ = done(r.runs), was = done(prev.runs); if (now_?.result === "失敗あり" && now_.url !== was?.url) log(`${R.name}の Actions が失敗しました（${now_.name}）。`); }
+    noteRuns(R, prev?.runs, r.runs);
+    if ((moved && prev?.head) || ciBusy(r)) heat(R.key); // push の直後と、Actions・CI が動いている間は、短い間隔で追う
     for (const p of r.open) { const k = R.key + "#" + p.n; if (!state.knownPRs[k]) { state.knownPRs[k] = "open"; if (prev) log(`${R.name}に PR #${p.n} が出ました（${p.title}）。`); } }
     for (const p of merged.slice(0, 30)) { const k = R.key + "#" + p.number; if (state.knownPRs[k] === "open") log(`${R.name}の PR #${p.number} がマージされました（${p.title}）。`); state.knownPRs[k] = "merged"; }
     persist();
   } catch (e) { const o = prev || {}; Object.assign(r, { error: e.message, open: o.open || [], merged: o.merged || [], mergedAll: o.mergedAll || [], head: o.head, commits: o.commits, runs: o.runs, releases: o.releases, commitsAll: o.commitsAll }); }
   state.repos[R.key] = r;
+}
+
+// ---- GitHub を早く映す ----
+// 1) 先頭を軽く確かめる: 15秒ごとに git ls-remote でブランチとタグの先頭だけを読み、変わったときだけ gh で全部読む。
+//    ls-remote は GitHub の API の回数を使わない。公開のリポジトリは認証なしで読め、非公開は git の認証情報を使う。
+//    聞き返しが要る（認証情報が無い）ときは止めずに失敗させ、10分は試さない（ふだんの60秒ごとの読み取りは続く）。
+// 2) push の直後（3分）と Actions・PR の CI が動いている間（最長30分）は、Actions の一覧（と CI が動いている PR）だけを15秒ごとに読み直す。
+const PEEK_MS = Math.max(5, +(cfg.intervals?.githubPeek ?? 15)) * 1000, FOLLOW_MS = 15e3, HOT_MS = 3 * 60e3, FOLLOW_MAX = 30 * 60e3;
+const peeks = {}, hot = {};
+const GIT_QUIET = { ...process.env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never" };
+const PEEK_BASE = process.env.DEV_STATUS_PEEK_BASE || "https://github.com/"; // 試すとき用に差し替えられる（ふだんは GitHub）
+async function peekRepo(R) {
+  const p = peeks[R.key] ||= { sig: "", off: 0 };
+  if (Date.now() < p.off || reposRunning) return false;
+  try {
+    const out = await run("git", ["-c", "credential.interactive=false", "ls-remote", "--heads", "--tags", `${PEEK_BASE}${R.repo}.git`], { timeout: 15000, env: GIT_QUIET, cwd: os.tmpdir() });
+    const changed = !!p.sig && p.sig !== out; p.sig = out; return changed;
+  } catch { p.off = Date.now() + 10 * 60e3; return false; }
+}
+function heat(key) { const t = Date.now(), h = hot[key] ||= { start: t, last: t }; h.until = Math.max(h.until || 0, t + HOT_MS); }
+async function followRepo(R) {
+  const h = hot[R.key], t = Date.now(); if (!h) return;
+  if (t > h.until || t - h.start > FOLLOW_MAX) { delete hot[R.key]; return; }
+  if (reposRunning || t - Math.max(h.last, lastRepos) < FOLLOW_MS) return;
+  const cur = state.repos[R.key]; if (!cur || cur.error) return;
+  h.last = t;
+  const needPR = (cur.open || []).some(p => p.ci === "実行中");
+  const [runs, open] = await Promise.allSettled([loadRuns(R), needPR ? loadOpen(R) : Promise.resolve(null)]);
+  const c = state.repos[R.key]; if (!c || reposRunning) return;
+  if (runs.status === "fulfilled") { noteRuns(R, c.runs, runs.value); c.runs = runs.value; fetched[R.key + ":runs"] = Date.now(); }
+  if (open.status === "fulfilled" && open.value) c.open = mapOpen(open.value);
+  if (ciBusy(c)) h.until = Math.max(h.until, Date.now() + 2 * FOLLOW_MS);
+  pushSoon();
 }
 
 // ---- 手元の git（読み取りだけ）----
@@ -406,7 +450,12 @@ function single(fn) {
   };
 }
 const loopSites = single(async () => { if (!SITES.length) return; await Promise.all(SITES.map(checkSite)); state.checked.sites = now(); pushSoon(); });
-const loopRepos = single(async () => { if (!GH_REPOS.length) return; lastRepos = Date.now(); await Promise.all(GH_REPOS.map(checkRepo)); state.checked.repos = now(); pushSoon(); });
+let reposRunning = false;
+const loopRepos = single(async () => {
+  if (!GH_REPOS.length) return; lastRepos = Date.now(); reposRunning = true;
+  try { await Promise.all(GH_REPOS.map(checkRepo)); } finally { reposRunning = false; }
+  state.checked.repos = now(); pushSoon();
+});
 const loopLocal = single(async () => {
   if (!LOCAL_REPOS.length) return;
   const before = JSON.stringify(state.local); await Promise.all(LOCAL_REPOS.map(checkLocal)); state.checked.local = now();
@@ -421,7 +470,12 @@ function kickRepos() {
 loopSites(); loopRepos(); loopLocal(); pollAgents();
 for (const R of LOCAL_REPOS) watchGitDir(R);
 setInterval(pollAgents, agents && agents.startWatch(onAgents) ? 20000 : 3000);
-setInterval(loopSites, IV.sites * 1000); setInterval(loopRepos, IV.github * 1000); setInterval(loopLocal, IV.local * 1000);
+// GitHub は、最後に全部読んでから IV.github 秒たったら読む（push を見つけて読んだ直後に、また読まない）
+setInterval(loopSites, IV.sites * 1000); setInterval(() => Date.now() - lastRepos >= IV.github * 1000 - 500 && loopRepos(), 5000); setInterval(loopLocal, IV.local * 1000);
+if (GH_REPOS.length) {
+  setInterval(async () => { for (const R of GH_REPOS) if (await peekRepo(R)) kickRepos(); }, PEEK_MS);
+  setInterval(() => { for (const R of GH_REPOS) followRepo(R).catch(() => {}); }, 5000);
+}
 
 // ---- 資料 ----
 const DOC_RE = /\.(md|markdown|html?)$/i;
