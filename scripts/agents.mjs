@@ -162,14 +162,83 @@ export function createAgentWatcher(ROOT) {
     return actions.length !== before || lines.length > 0;
   }
 
-  function poll() {
-    let changed = false;
-    for (const F of listFiles()) { try { if (readNew(F)) changed = true; } catch {} }
+  function settle(changed) {
     if (changed) {
       actions.sort((a, b) => (a.at < b.at ? 1 : -1)); actions.splice(300);
       version++;
     }
     return changed;
+  }
+  function poll() {
+    let changed = false;
+    for (const F of listFiles()) { try { if (readNew(F)) changed = true; } catch {} }
+    if (watching) ensureWatches();
+    return settle(changed);
+  }
+
+  // ---- 見張り（書き足されたらすぐ読む）----
+  // Claude Code: 設定フォルダの projects/（新しいフォルダができたのを知るため、直下だけ）と、このプロジェクトに当たるフォルダ（サブエージェントも入るよう、中まで）
+  // Codex: 今日と昨日の sessions/年/月/日/（日をまたいだセッションは、始めた日のフォルダに書き続けるため）と、今月のフォルダ（新しい日のフォルダができたのを知るため）
+  // 見張れないものは、呼び出し側の予備の poll() が拾う。日付が変わったときも poll() が見張り直す。
+  const CODEX = () => path.join(process.env.CODEX_HOME ? path.resolve(process.env.CODEX_HOME) : path.join(HOME, ".codex"), "sessions");
+  const ymd = t => { const d = new Date(t), z = n => String(n).padStart(2, "0"); return [String(d.getFullYear()), z(d.getMonth() + 1), z(d.getDate())]; };
+  const watchers = new Map(); // フォルダ → FSWatcher
+  let watching = null, queue = new Set(), qTimer = null, bases = [];
+  const matchDir = name => name.startsWith(ENC_ROOT) || ENC_ROOT.startsWith(name);
+  // 書き足されたファイルが、どの AI のどのセッションの記録かを、場所から決める（listFiles と同じ決まり）
+  function classify(f) {
+    if (!f.endsWith(".jsonl")) return null;
+    const cx = CODEX();
+    if (f.startsWith(cx + path.sep)) return { f, agent: "codex" };
+    for (const base of bases) {
+      if (!f.startsWith(base + path.sep)) continue;
+      const parts = path.relative(base, f).split(path.sep);
+      if (!matchDir(parts[0])) return null;
+      if (parts.length === 2) return { f, agent: "claude" };
+      if (parts.length === 4 && parts[2] === "subagents") return { f, agent: "claude", sub: true, parent: parts[1] };
+      return null;
+    }
+    return null;
+  }
+  function flushQueue() {
+    qTimer = null; const list = [...queue]; queue.clear();
+    let changed = false;
+    for (const f of list) { const F = classify(f); if (!F) continue; try { if (readNew(F)) changed = true; } catch {} }
+    if (settle(changed)) watching?.();
+  }
+  function watch(dir, recursive, onEvent) {
+    if (watchers.has(dir)) return;
+    try {
+      const w = fs.watch(dir, { recursive }, (ev, name) => onEvent(name ? String(name) : ""));
+      w.on("error", () => { try { w.close(); } catch {} watchers.delete(dir); });
+      watchers.set(dir, w);
+    } catch {}
+  }
+  const onJsonl = dir => name => {
+    if (!name.endsWith(".jsonl")) return;
+    queue.add(path.join(dir, name));
+    if (!qTimer) qTimer = setTimeout(flushQueue, 30); // 1回の書き込みで何度も知らせが来るので、少しだけまとめる
+  };
+  let rescanTimer = null;
+  const rescan = () => { if (!rescanTimer) rescanTimer = setTimeout(() => { rescanTimer = null; if (poll()) watching?.(); }, 200); };
+  function ensureWatches() {
+    bases = claudeDirs();
+    const want = new Set();
+    for (const base of bases) {
+      want.add(base); watch(base, false, name => { if (name && matchDir(name)) rescan(); });
+      let dirs = []; try { dirs = fs.readdirSync(base, { withFileTypes: true }); } catch {}
+      for (const d of dirs) if (d.isDirectory() && matchDir(d.name)) { const dir = path.join(base, d.name); want.add(dir); watch(dir, true, onJsonl(dir)); }
+    }
+    const cx = CODEX(), t = Date.now();
+    const month = path.join(cx, ...ymd(t).slice(0, 2));
+    if (fs.existsSync(month)) { want.add(month); watch(month, false, () => rescan()); }
+    for (const day of [t, t - DAY]) { const dir = path.join(cx, ...ymd(day)); if (fs.existsSync(dir)) { want.add(dir); watch(dir, false, onJsonl(dir)); } }
+    for (const [dir, w] of watchers) if (!want.has(dir)) { try { w.close(); } catch {} watchers.delete(dir); }
+  }
+  // onChange: 新しい記録を読んだときに呼ぶ。見張りを1つも始められなかったら false を返す（呼び出し側は短い間隔の poll に戻す）。
+  function startWatch(onChange) {
+    watching = onChange; ensureWatches();
+    return watchers.size > 0;
   }
 
   // 画面に出す形。6時間以内に動いたセッションだけを出す。
@@ -183,7 +252,7 @@ export function createAgentWatcher(ROOT) {
     return { sessions: list, actions: actions.slice(0, 60) };
   }
 
-  return { poll, view, get version() { return version; } };
+  return { poll, view, startWatch, get version() { return version; } };
 }
 
 // 最近 Claude Code・Codex で作業したフォルダ（プロジェクトの切り替えの候補に使う）。30日以内、新しい順。

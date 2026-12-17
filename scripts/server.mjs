@@ -352,10 +352,13 @@ function watchGitDir(R) {
 }
 
 const agents = ACT.agents ? createAgentWatcher(ROOT) : null;
+// 記録の .jsonl は見張っていて、書き足されたらすぐ読む（onAgents）。見張れないときや日付が変わったときのために、予備で20秒ごとにも読む。
 function pollAgents() {
   if (!agents) return;
+  try { if (agents.poll()) onAgents(); } catch (e) { console.error("AI の記録を読めませんでした: " + e.message); }
+}
+function onAgents() {
   try {
-    if (!agents.poll()) return;
     const fresh = agents.view().actions.filter(a => !act.lastAi || a.at > act.lastAi);
     if (fresh.length) { act.lastAi = fresh[0].at; for (const a of fresh) bump(1, new Date(a.at).getTime()); actDirty = true; }
     noteAgents();
@@ -417,7 +420,7 @@ function kickRepos() {
 }
 loopSites(); loopRepos(); loopLocal(); pollAgents();
 for (const R of LOCAL_REPOS) watchGitDir(R);
-setInterval(pollAgents, 3000);
+setInterval(pollAgents, agents && agents.startWatch(onAgents) ? 20000 : 3000);
 setInterval(loopSites, IV.sites * 1000); setInterval(loopRepos, IV.github * 1000); setInterval(loopLocal, IV.local * 1000);
 
 // ---- 資料 ----
