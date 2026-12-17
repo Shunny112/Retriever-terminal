@@ -17,7 +17,7 @@ Retriever is a Mac app that shows the current state of the project you are worki
 | Notes | A note that saves as you type. Earlier versions can be restored |
 | Local work | Branch, uncommitted changes (lines per file), unpushed commits, recent commits |
 | Production | Whether each site responds, the deployed version, Cloudflare Access status, response-time chart |
-| GitHub | Open PRs with CI results, recently merged PRs, merges per day |
+| GitHub | Open PRs with CI results, recently merged PRs, recent commits, Actions runs and releases on the default branch. Without PRs (direct pushes), commits per day replace merges per day |
 | Docs | `.md` and `.html` files grouped by category, with search |
 
 In the Mac app you can open projects in tabs, split a tab left/right or up/down, and float a pane.
@@ -108,9 +108,9 @@ curl -fsSL https://raw.githubusercontent.com/Shunny112/chacking-real-tool/main/a
 | メモ | 書くと自動で保存されます。前の版に戻すこともできます |
 | 手元の作業 | 作業中のブランチ、まだコミットしていない変更（ファイルごとの行数つき）、まだ push していないコミット、最近のコミット |
 | 本番の状態 | 本番サイトが応答しているか、動いている版、Cloudflare Access の有無 |
-| グラフ | 本番の応答時間（1時間〜7日）、1日ごとにマージした PR の数（30日） |
-| GitHub | オープンの PR と CI の結果、最近マージしたもの |
-| 変化の記録 | コミット、PR、本番の版の変化を時刻つきで残します |
+| グラフ | 本番の応答時間（1時間〜7日）、1日ごとにマージした PR の数（30日。PR が無いときは、1日ごとのコミットの数） |
+| GitHub | オープンの PR と CI の結果、最近マージしたもの、既定ブランチの最近のコミット・Actions の実行・リリース。PR を使わず直接 push する運用でも状態が分かります |
+| 変化の記録 | コミット、PR、リリース、Actions の失敗、本番の版の変化を時刻つきで残します |
 | 資料 | docs/ などの .md と .html を、カテゴリ（要件、設計、意思決定の記録など）に分けて一覧にします。検索でき、番号の古い版は隠せます。ファイルを直すと、すぐに読み直します |
 
 ## 必要なもの

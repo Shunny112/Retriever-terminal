@@ -616,11 +616,11 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
 </section>
 
 <section class="pane" data-pane="github" id="sec-repos">
-  <h2>GitHub <small>オープンの PR、既定ブランチの最新、最近のマージ</small></h2>
+  <h2>GitHub <small>PR、既定ブランチの最近のコミット・Actions・リリース</small></h2>
   <div class="cols" id="repos"></div>
   <div class="card viz" id="viz-bar" style="margin-top:16px">
     <div class="vhead">
-      <h3>マージした PR の数（直近30日、1日ごと）</h3>
+      <h3 id="bar-title">マージした PR の数（直近30日、1日ごと）</h3>
       <div class="legend" id="lg-bar"></div>
     </div>
     <svg class="chart" id="bars" viewBox="0 0 1120 220" role="img" aria-label="1日ごとにマージした PR の数"></svg>
@@ -680,7 +680,7 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
   <div id="note-kinds">
     <label><input type="checkbox" data-k="ai"> AI（Claude Code・Codex）の作業が終わったとき</label>
     <label><input type="checkbox" data-k="sites"> 本番が応答しなくなった・戻った・版が変わったとき</label>
-    <label><input type="checkbox" data-k="github"> PR が出た・マージされた・既定ブランチが進んだとき</label>
+    <label><input type="checkbox" data-k="github"> PR が出た・マージされた・既定ブランチが進んだ・リリースが出た・Actions が失敗したとき</label>
     <label><input type="checkbox" data-k="local"> 手元で新しいコミットができた・ブランチが変わったとき</label>
     <label><input type="checkbox" data-k="docs"> 資料が直されたとき</label>
   </div>
@@ -705,7 +705,7 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
     <ul class="wz-list">
      <li><b>手元の作業</b><span>ブランチ・コミットしていない変更・AI（Claude Code・Codex）の動き</span></li>
      <li><b>本番</b><span>サイトが応答しているか、動いている版、応答時間</span></li>
-     <li><b>GitHub</b><span>PR・CI・マージ</span></li>
+     <li><b>GitHub</b><span>PR・CI・マージ・コミット・リリース</span></li>
      <li><b>資料</b><span>プロジェクトの .md と .html。直すとすぐ表示が変わります</span></li>
     </ul>
    </section>
@@ -977,6 +977,8 @@ function workLabel(a) {
   if (idle < 15 * 60) return ["手が止まっている", "warn", last];
   return [last ? "離れている" : "動きなし", "", last];
 }
+// PR が1件もない（オープンもマージ済みもない）リポジトリ。main に直接 push する運用
+const usesNoPR = r => !(r.open || []).length && !(r.merged || []).length;
 function renderTiles(st, ghDefs) {
   const t = [], a = st.activity;
   if (a && (a.on.files || a.on.agents)) {
@@ -996,9 +998,20 @@ function renderTiles(st, ghDefs) {
     tabCount("#n-sites", rs.length ? `${ok}/${st.siteDefs.length}` : "", rs.length && ok < st.siteDefs.length);
   }
   if (ghDefs.length) {
-    const open = ghDefs.flatMap(d => st.repos[d.key]?.open || []), fail = open.filter(p => p.ci === "失敗あり").length;
-    t.push(["github", "オープンの PR", `${open.length}件`, fail ? "bad" : open.length ? "good" : "", fail ? `CI の失敗 ${fail}件` : open.length ? "CI の失敗なし" : "レビュー待ちはありません"]);
-    tabCount("#n-github", open.length ? String(open.length) : "", fail > 0);
+    const rs = ghDefs.map(d => st.repos[d.key]).filter(Boolean), open = rs.flatMap(r => r.open || []), fail = open.filter(p => p.ci === "失敗あり").length;
+    if (rs.length && rs.every(usesNoPR)) {
+      // PR を使わず直接 push する運用：最新のコミットと Actions・リリースを出す
+      const newest = rs.filter(r => r.head).sort((a, b) => b.head.at.localeCompare(a.head.at))[0];
+      const bad = rs.filter(r => (r.runs || []).find(x => x.result !== "実行中")?.result === "失敗あり").length;
+      const hasRuns = rs.some(r => (r.runs || []).length), rel = rs.flatMap(r => r.releases || []).sort((a, b) => b.at.localeCompare(a.at))[0];
+      const last = rs.map(r => (r.runs || []).find(x => x.result !== "実行中")).filter(Boolean);
+      const act = bad ? `Actions が失敗 ${bad}件` : last.length ? (last.every(x => x.result === "成功") ? "Actions は成功" : "Actions は" + last[0].result) : hasRuns ? "Actions は実行中" : "Actions はありません";
+      t.push(["github", "GitHub の最新", newest ? `${newest.head.sha}（${ago2(newest.head.at)}）` : "確かめています", bad ? "bad" : "", [act, rel ? `最新のリリース ${rel.tag}` : ""].filter(Boolean).join("・")]);
+      tabCount("#n-github", bad ? String(bad) : "", bad > 0);
+    } else {
+      t.push(["github", "オープンの PR", `${open.length}件`, fail ? "bad" : open.length ? "good" : "", fail ? `CI の失敗 ${fail}件` : open.length ? "CI の失敗なし" : "レビュー待ちはありません"]);
+      tabCount("#n-github", open.length ? String(open.length) : "", fail > 0);
+    }
   }
   // 色を付けるのは「困っている」ときだけ（赤）。うまくいっている所は、ふつうの文字のまま。
   $("#tiles").innerHTML = t.map(([tab, k, v, c, d]) => `<button type="button" data-go="${tab}"><span class="k">${k}</span><span class="v ${c === "bad" ? "bad" : ""}">${esc(v)}</span><span class="d">${esc(d)}</span></button>`).join("");
@@ -1034,11 +1047,23 @@ function render(st) {
       <td class="nowrap ${p.ci === "失敗あり" ? "ng" : p.ci === "成功" ? "ok" : ""}">${p.ci}</td><td class="sub nowrap">${ago(p.at)}</td></tr>`).join("")
       || `<tr><td colspan="5" class="empty">オープンの PR はありません。</td></tr>`;
     const merged = (r.merged || []).map(p => `<tr><td class="num"><a href="${esc(p.url)}" target="_blank" rel="noopener">#${p.n}</a></td><td translate="no">${esc(p.title)}</td><td class="sub" style="white-space:nowrap">${fmt(p.at)}</td></tr>`).join("");
+    const noPR = usesNoPR(r);
+    const prTables = `<div class="tbox"><table><thead><tr><th class="num">PR</th><th>題名</th><th>段階</th><th>CI</th><th>更新</th></tr></thead><tbody>${open}</tbody></table></div>
+      <div class="tbox"><table><thead><tr><th class="num">PR</th><th>最近マージしたもの</th><th>日時</th></tr></thead><tbody>${merged || '<tr><td colspan="3" class="empty">最近のマージはありません。</td></tr>'}</tbody></table></div>`;
+    const commits = (r.commits || []).map(c => `<tr><td class="num mono"><a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.sha)}</a></td><td translate="no">${esc(c.msg)}</td><td class="sub nowrap" translate="no">${esc(c.author)}</td><td class="sub nowrap">${ago(c.at)}</td></tr>`).join("");
+    const commitBox = r.commits ? `<div class="tbox"><table><thead><tr><th class="num">コミット</th><th>最近のコミット</th><th>作者</th><th>日時</th></tr></thead><tbody>${commits}</tbody></table></div>` : "";
+    const resCls = x => x === "失敗あり" ? "ng" : x === "成功" ? "ok" : "";
+    const runs = (r.runs || []).map(x => `<tr><td translate="no"><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.name)}</a></td><td class="nowrap ${resCls(x.result)}">${x.result}</td><td class="sub nowrap">${ago(x.at)}</td></tr>`).join("");
+    const runBox = r.runs ? `<div class="tbox"><table><thead><tr><th>Actions の最近の実行</th><th>結果</th><th>日時</th></tr></thead><tbody>${runs || '<tr><td colspan="3" class="empty">Actions はありません。</td></tr>'}</tbody></table></div>` : "";
+    const named = (r.releases || []).some(x => x.name && x.name !== x.tag);
+    const rels = (r.releases || []).map(x => `<tr><td class="mono nowrap"><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.tag)}</a></td>${named ? `<td translate="no">${esc(x.name && x.name !== x.tag ? x.name : "")}</td>` : ""}<td class="sub nowrap">${fmt(x.at)}</td></tr>`).join("");
+    const relBox = r.releases ? `<div class="tbox"><table><thead><tr><th>リリース</th>${named ? "<th>名前</th>" : ""}<th>日時</th></tr></thead><tbody>${rels || `<tr><td colspan="3" class="empty">リリースはまだありません。</td></tr>`}</tbody></table></div>` : "";
+    // PR を使わないリポジトリは、コミット・Actions・リリースを上に出し、PR は1行だけにする
+    const body = noPR && r.head ? `${commitBox}${runBox}${relBox}<p class="sub" style="margin:12px 0 0;font-size:13px">PR はありません。</p>` : `${prTables}${commitBox}${runBox}${relBox}`;
     return `<div class="card"><div class="repo-h"><h3 translate="no">${esc(d.name)}</h3><span class="chip mono">${esc(d.repo)}</span></div>
       ${r.error ? `<p class="ng">読み取れませんでした：${esc(r.error)}</p>` : ""}
       <p class="sub" style="margin:0;font-size:13px">${esc(d.branch)} の最新 <span class="mono">${esc(r.head?.sha || "—")}</span> <span translate="no">${esc(r.head?.msg || "")}</span> ${r.head ? "（" + fmt(r.head.at) + "）" : ""}</p>
-      <div class="tbox"><table><thead><tr><th class="num">PR</th><th>題名</th><th>段階</th><th>CI</th><th>更新</th></tr></thead><tbody>${open}</tbody></table></div>
-      <div class="tbox"><table><thead><tr><th class="num">PR</th><th>最近マージしたもの</th><th>日時</th></tr></thead><tbody>${merged || '<tr><td colspan="3" class="empty">最近のマージはありません。</td></tr>'}</tbody></table></div></div>`;
+      ${body}</div>`;
   }).join("");
   const first = seenEvents === null;
   const known = new Set(seenEvents || []);
@@ -1202,15 +1227,21 @@ function drawLine(d) {
 
 function drawBars(st, force) {
   // マージの数が変わっていなければ描き直さない（色を変えたときは force で描き直す）
-  const sig = new Date().toDateString() + JSON.stringify(REPO_SER.map(([k]) => st.repos[k]?.mergedAll || []));
+  // マージした PR が30日に1件もなく、コミットの記録があるときは、コミットの数のグラフにする（PR を使わない運用）
+  const cut = Date.now() - 30 * 864e5, merges = REPO_SER.reduce((a, [k]) => a + (st.repos[k]?.mergedAll || []).filter(at => new Date(at) >= cut).length, 0);
+  const byCommit = !merges && REPO_SER.some(([k]) => (st.repos[k]?.commitsAll || []).length);
+  const field = byCommit ? "commitsAll" : "mergedAll";
+  const sig = new Date().toDateString() + field + JSON.stringify(REPO_SER.map(([k]) => st.repos[k]?.[field] || []));
   if (!force && sig === drawBars.sig) return; drawBars.sig = sig;
+  $("#bar-title").textContent = byCommit ? "コミットの数（直近30日、1日ごと）" : "マージした PR の数（直近30日、1日ごと）";
+  $("#bars").setAttribute("aria-label", byCommit ? "1日ごとのコミットの数" : "1日ごとにマージした PR の数");
   const svg = $("#bars"); svg.replaceChildren();
   const W = 1120, H = 220, L = 52, R = 20, T = 16, B = 30, pw = W - L - R, ph = H - T - B, days = 30;
   const key = t => { const d = new Date(t); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const cols = Array.from({ length: days }, (_, i) => { const d = new Date(today); d.setDate(d.getDate() - (days - 1 - i)); return { d, k: key(d), v: {} }; });
   const idx = Object.fromEntries(cols.map((c, i) => [c.k, i]));
-  for (const [rk] of REPO_SER) for (const at of st.repos[rk]?.mergedAll || []) { const i = idx[key(at)]; if (i != null) cols[i].v[rk] = (cols[i].v[rk] || 0) + 1; }
+  for (const [rk] of REPO_SER) for (const at of st.repos[rk]?.[field] || []) { const i = idx[key(at)]; if (i != null) cols[i].v[rk] = (cols[i].v[rk] || 0) + 1; }
   const tot = c => REPO_SER.reduce((a, [k]) => a + (c.v[k] || 0), 0);
   const maxv = Math.max(4, ...cols.map(tot)); const ymax = Math.ceil(maxv / 2) * 2;
   const Y = v => T + ph - v / ymax * ph, slot = pw / days, bw = Math.min(22, slot * 0.62);
@@ -1233,7 +1264,7 @@ function drawBars(st, force) {
     hit.addEventListener("pointerleave", () => { hit.setAttribute("fill", "transparent"); hideTip(); }); hit.addEventListener("blur", () => { hit.setAttribute("fill", "transparent"); hideTip(); });
   });
   const rows = cols.filter(tot).reverse();
-  $("#bar-tbl").innerHTML = `<thead><tr><th>日付</th>${REPO_SER.map(([, n]) => `<th class="num">${esc(n)}</th>`).join("")}<th class="num">合計</th></tr></thead><tbody>${rows.map(c => `<tr><td>${c.d.getMonth() + 1}月${c.d.getDate()}日</td>${REPO_SER.map(([k]) => `<td class="num">${c.v[k] || 0}</td>`).join("")}<td class="num">${tot(c)}</td></tr>`).join("") || '<tr><td colspan="4" class="empty">この30日のマージはありません</td></tr>'}</tbody>`;
+  $("#bar-tbl").innerHTML = `<thead><tr><th>日付</th>${REPO_SER.map(([, n]) => `<th class="num">${esc(n)}</th>`).join("")}<th class="num">合計</th></tr></thead><tbody>${rows.map(c => `<tr><td>${c.d.getMonth() + 1}月${c.d.getDate()}日</td>${REPO_SER.map(([k]) => `<td class="num">${c.v[k] || 0}</td>`).join("")}<td class="num">${tot(c)}</td></tr>`).join("") || '<tr><td colspan="4" class="empty">${byCommit ? "この30日のコミットはありません" : "この30日のマージはありません"}</td></tr>'}</tbody>`;
 }
 
 async function loadSeries() {
@@ -1572,7 +1603,7 @@ function closeNote() { notePop.hidden = true; $("#note-btn").setAttribute("aria-
 $("#note-btn").onclick = () => notePop.hidden ? openNote() : closeNote();
 document.addEventListener("pointerdown", e => { if (!notePop.hidden && !notePop.contains(e.target) && !$("#note-btn").contains(e.target)) closeNote(); });
 // 変化の記録の文から、どの種類の知らせかを決める
-const eventKind = t => /応答|Access|の版が変わりました/.test(t) ? "sites" : /PR #|が進みました/.test(t) ? "github" : /コミット|作業ブランチ/.test(t) ? "local" : "";
+const eventKind = t => /応答|Access|の版が変わりました/.test(t) ? "sites" : /PR #|が進みました|をリリースしました|Actions が失敗/.test(t) ? "github" : /コミット|作業ブランチ/.test(t) ? "local" : "";
 // AI のセッションが「作業中」から「指示待ち」に変わったら知らせる
 let aiPrev = null;
 function noteAi(a) {
