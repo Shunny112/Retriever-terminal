@@ -5,8 +5,22 @@
      この画面 → アプリ: window.webkit.messageHandlers.term.postMessage({ t: "ready" | "in" | "bin" | "size" | "title" | "link" | "ack", ... })
      アプリ → この画面: T.out(base64), T.exit(code), T.focus(), T.paste(base64), T.clear(), T.find(), T.selection(), T.selectAll(), T.dropHint(on), T.active(on)
      画像の表示（iTerm2 のインライン画像と sixel）は addon-image が WebAssembly で解読するので、CSP に 'wasm-unsafe-eval' を足している（eval は許していない）。 -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file: 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' file: 'unsafe-inline'; font-src 'self' file:">
 <link rel="stylesheet" href="vendor/xterm.css">
+<script>
+// うまく動かなかったことをアプリに知らせる（アプリは ~/.dev-status/terminal.log に残す）。部品が読めなかったときもここに来る
+window.termProblems = [];
+window.termReport = (what, e) => {
+  const m = String(what) + ": " + String(e && (e.stack || e.message) || e || "").slice(0, 600);
+  termProblems.push(m);
+  try { window.webkit.messageHandlers.term.postMessage({ t: "error", m }); } catch {}
+};
+window.addEventListener("error", e => {
+  const src = e.target && e.target !== window ? (e.target.src || e.target.href) : "";
+  termReport(src ? "読めませんでした " + src : "script", src ? "" : (e.error || e.message));
+}, true);
+window.addEventListener("unhandledrejection", e => termReport("promise", e.reason));
+</script>
 <style>
   html, body { margin:0; height:100%; background:var(--term-bg, #1c1c2b); overflow:hidden; }
   /* 日本語入力で変換中の文字。xterm の決め打ち（黒地に白）ではなく、ターミナルの配色に合わせ、下線で変換中とわかるようにする */
@@ -46,6 +60,15 @@
   <button id="fp" type="button">↑</button><button id="fx" type="button">↓</button><button id="fc" type="button">✕</button></div>
 <script>
 const send = m => { try { window.webkit.messageHandlers.term.postMessage(m); } catch {} };
+// 文字を出す部品（xterm.js）そのものが読めなかったときは、真っ白のままにせず、わけを出してアプリに知らせる
+if (typeof Terminal !== "function") {
+  const box = document.createElement("pre");
+  box.style.cssText = "color:#d6cbe6;font:12px/1.6 Menlo,monospace;white-space:pre-wrap;padding:16px;margin:0";
+  box.textContent = "ターミナルの画面を読み込めませんでした。Retriever を入れ直してください。\nCould not load the terminal. Please reinstall Retriever.\n\n" + termProblems.join("\n");
+  document.body.appendChild(box);
+  send({ t: "fatal", m: termProblems.join("\n") || "Terminal is not defined" });
+  throw new Error("xterm.js を読み込めませんでした");
+}
 const term = new Terminal({
   allowTransparency: true, allowProposedApi: true,
   // 文字は Menlo 12pt、行の高さは文字の 1.05 倍。カーソルは細い縦棒で点滅。色は落ち着いた紫がかった暗い地
@@ -65,26 +88,40 @@ function syncColors() {
   r.setProperty("--term-bg", t.background || "#1c1c2b"); r.setProperty("--term-fg", t.foreground || "#d6cbe6"); r.setProperty("--term-sel", t.selectionBackground || "#372a52");
 }
 syncColors();
-const fit = new FitAddon.FitAddon();
-term.loadAddon(fit);
-term.loadAddon(new Unicode11Addon.Unicode11Addon()); term.unicode.activeVersion = "11";
+// 追加部品は 1 つずつ試す。どれかが読めない・動かないパソコンでも、ターミナルそのものは開けるように（失敗はアプリに知らせる）
+function addon(name, make) {
+  try { const a = make(); if (a) term.loadAddon(a); return a || null; }
+  catch (e) { termReport(name, e); return null; }
+}
+const fit = addon("fit", () => new FitAddon.FitAddon());
+const fitNow = () => { try { fit && fit.fit(); } catch (e) {} };
+addon("unicode11", () => new Unicode11Addon.Unicode11Addon());
+try { if (term.unicode.versions.includes("11")) term.unicode.activeVersion = "11"; } catch (e) {}
 // URL を ⌘ を押しながらクリックすると、いつものブラウザで開く（アプリ側で http/https だけ通す）
-term.loadAddon(new WebLinksAddon.WebLinksAddon((e, uri) => { if (e.metaKey) send({ t: "link", u: uri }); }));
+addon("web-links", () => new WebLinksAddon.WebLinksAddon((e, uri) => { if (e.metaKey) send({ t: "link", u: uri }); }));
 term.open(document.getElementById("t"));
-fit.fit();
-// 文字は GPU（WebGL）で描く。使えないとき・GPU を失ったときは、ふつうの描き方（DOM）に戻す
-try {
-  const gl = new WebglAddon.WebglAddon();
-  gl.onContextLoss(() => { gl.dispose(); });
-  term.loadAddon(gl);
-} catch (e) { console.warn("GPU で描けないので、ふつうの描き方にします", e); }
+fitNow();
+// 文字は GPU（WebGL2）で描く。WebGL2 が無い・GPU ではなくソフトウェアで描いている・GPU を失ったときは、ふつうの描き方（DOM）にする。
+// 描けない GPU で WebGL を使うと、面が真っ黒・何も出ないことがあるため、使う前に確かめる。
+function gpuOk() {
+  try {
+    const c = document.createElement("canvas").getContext("webgl2");
+    if (!c) return false;
+    const i = c.getExtension("WEBGL_debug_renderer_info");
+    const r = String(i ? c.getParameter(i.UNMASKED_RENDERER_WEBGL) : c.getParameter(c.RENDERER) || "");
+    c.getExtension("WEBGL_lose_context")?.loseContext();
+    return !/swiftshader|software|llvmpipe/i.test(r);
+  } catch (e) { return false; }
+}
+let gl = null;
+// 画面の処理が落ちて読み直したとき（アプリが ?gpu=0 を付ける）は、GPU を使わない
+if (new URLSearchParams(location.search).get("gpu") !== "0" && gpuOk()) {
+  gl = addon("webgl", () => { const g = new WebglAddon.WebglAddon(); g.onContextLoss(() => { try { g.dispose(); } catch (e) {} gl = null; }); return g; });
+}
 // 画像の表示: imgcat などの iTerm2 のインライン画像（OSC 1337）と sixel。大きすぎる画像は出さない（4096×4096 画素まで・1 枚 20MB まで・ためておくのは 64MB まで）
-try {
-  term.loadAddon(new ImageAddon.ImageAddon({ pixelLimit: 16777216, iipSizeLimit: 20000000, sixelSizeLimit: 25000000, storageLimit: 64, showPlaceholder: true, enableSizeReports: true }));
-} catch (e) { console.warn("画像の表示を使えません", e); }
-// 検索（⌘F）。見つかった所に印を付け、何件目かを出す
-const search = new SearchAddon.SearchAddon({ highlightLimit: 2000 });
-term.loadAddon(search);
+addon("image", () => new ImageAddon.ImageAddon({ pixelLimit: 16777216, iipSizeLimit: 20000000, sixelSizeLimit: 25000000, storageLimit: 64, showPlaceholder: true, enableSizeReports: true }));
+// 検索（⌘F）。見つかった所に印を付け、何件目かを出す。使えないときは ⌘F で何もしない
+const search = addon("search", () => new SearchAddon.SearchAddon({ highlightLimit: 2000 }));
 
 term.onData(d => send({ t: "in", d }));
 term.onBinary(d => send({ t: "bin", d }));
@@ -101,7 +138,7 @@ for (const [el, ev] of [[window, "focus"], [window, "blur"], [document, "visibil
 term.textarea?.addEventListener("focus", syncBlink); term.textarea?.addEventListener("blur", syncBlink);
 syncBlink();
 let fitTimer = 0;
-new ResizeObserver(() => { clearTimeout(fitTimer); fitTimer = setTimeout(() => { try { fit.fit(); } catch {} }, 30); }).observe(document.getElementById("t"));
+new ResizeObserver(() => { clearTimeout(fitTimer); fitTimer = setTimeout(fitNow, 30); }).observe(document.getElementById("t"));
 
 const findBox = document.getElementById("find"), fq = document.getElementById("fq"), fn = document.getElementById("fn");
 const en = () => document.documentElement.lang === "en";
@@ -112,13 +149,14 @@ function showCount() {
   if (!found || found.resultCount === 0) { fn.textContent = en() ? "None" : "なし"; return; }
   fn.textContent = (found.resultIndex >= 0 ? found.resultIndex + 1 : "?") + "/" + found.resultCount;
 }
-search.onDidChangeResults(r => { found = r; showCount(); });
+search?.onDidChangeResults(r => { found = r; showCount(); });
 function findGo(back, incremental) {
+  if (!search) return;
   if (!fq.value) { search.clearDecorations(); found = null; showCount(); return; }
   const o = { incremental: !!incremental, decorations: marks };
   back ? search.findPrevious(fq.value, o) : search.findNext(fq.value, o);
 }
-function findClose() { findBox.hidden = true; search.clearDecorations(); found = null; term.focus(); }
+function findClose() { findBox.hidden = true; search?.clearDecorations(); found = null; term.focus(); }
 fq.addEventListener("input", () => findGo(false, true));
 fq.addEventListener("keydown", e => {
   if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); findGo(e.shiftKey); }
@@ -168,9 +206,10 @@ window.T = {
     term.paste(clean(s)); term.focus();
   },
   // ⌘K: 画面とスクロールバックを消す（いまの行は残す）
-  clear() { term.clear(); search.clearDecorations(); found = null; showCount(); },
+  clear() { term.clear(); search?.clearDecorations(); found = null; showCount(); },
   // ⌘F: 検索の欄を出す。1 行だけ選んでいれば、それを探す文字にする
   find() {
+    if (!search) return;
     const sel = term.getSelection();
     if (sel && !sel.includes("\n")) fq.value = sel;
     findBox.hidden = false; fq.focus(); fq.select();
@@ -187,7 +226,7 @@ window.T = {
     if (p.fontSize && term.options.fontSize !== p.fontSize) term.options.fontSize = p.fontSize;
     term.options.macOptionIsMeta = !!p.optionMeta;
     if (p.theme && typeof p.theme === "object") { term.options.theme = { ...term.options.theme, ...p.theme }; syncColors(); }
-    try { fit.fit(); } catch {}
+    fitNow();
   },
 };
 send({ t: "ready", cols: term.cols, rows: term.rows });

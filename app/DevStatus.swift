@@ -100,9 +100,27 @@ enum Backend {
     return s
   }
 
-  // プロジェクトのサーバーを起動して（動いていればそのまま）、その URL を返す
-  static func start(_ project: String) throws -> URL {
+  // シンボリックリンクをたどった本当の場所（無い場所はそのまま返す）
+  static func real(_ p: String) -> String {
+    guard let r = realpath(p, nil) else { return p }
+    defer { free(r) }
+    return String(cString: r)
+  }
+
+  // start.sh・サーバーと同じ決め方で、プロジェクトの一番上を出す（本当の場所。git のリポジトリならその一番上。ホームか / ならそのフォルダ）。
+  // ~/.dev-status/projects.json と server.json はこの場所で書かれるので、面もこの場所で覚えておかないと、サイトの「ターミナル」ボタンを受け付けられない。
+  static func root(_ dir: String) -> String {
+    let script = "D=$(cd \"$0\" && pwd -P) || exit 1; T=$(git -C \"$D\" rev-parse --show-toplevel 2>/dev/null); H=$(cd \"$HOME\" && pwd -P)\n"
+      + "if [ -n \"$T\" ] && [ \"$T\" != \"$H\" ] && [ \"$T\" != / ]; then printf '%s\\n' \"$T\"; else printf '%s\\n' \"$D\"; fi"
+    // ログインシェルの設定が何か表示しても混ざらないよう、最後の行だけを使う
+    let last = ((try? shell(script, [dir])) ?? "").split(separator: "\n").last.map(String.init) ?? ""
+    return last.hasPrefix("/") && fm.fileExists(atPath: last) ? last : real(dir)
+  }
+
+  // プロジェクトのサーバーを起動して（動いていればそのまま）、その URL と、プロジェクトの一番上の場所を返す
+  static func start(_ dir: String) throws -> (url: URL, root: String) {
     let skill = try ensureSkill()
+    let project = root(dir)
     let out = try shell("sh \"$0\" \"$1\"", [skill.appendingPathComponent("scripts/start.sh").path, project])
     let info = URL(fileURLWithPath: project).appendingPathComponent(".dev-status/server.json")
     guard let data = try? Data(contentsOf: info),
@@ -110,7 +128,7 @@ enum Backend {
           let s = j["url"] as? String, let url = URL(string: s) else {
       throw Failure(localized("サイトを起動できませんでした。", "Could not start the dashboard."), out)
     }
-    return url
+    return (url, project)
   }
 
   struct Project { let root: String; let title: String; let lastOpenedAt: String; let running: Bool }
@@ -1192,8 +1210,14 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHan
     message(localized("起動しています…", "Starting…"), project.replacingOccurrences(of: Backend.home.path, with: "~"))
     DispatchQueue.global(qos: .userInitiated).async {
       do {
-        let url = try Backend.start(project)
-        DispatchQueue.main.async { self.baseURL = url; self.web.load(URLRequest(url: url)) }
+        let (url, root) = try Backend.start(project)
+        DispatchQueue.main.async {
+          // 起動を待つ間に、この面で別のもの（ターミナルなど）を開いていたら、何もしない
+          guard self.project == project, !self.isTerm else { return }
+          // 面のプロジェクトは、サーバーと同じ場所（本当の場所・git の一番上）で覚え直す
+          if root != project { self.project = root; self.setTitle(URL(fileURLWithPath: root).lastPathComponent); self.owner?.save() }
+          self.baseURL = url; self.web.load(URLRequest(url: url))
+        }
       } catch let f as Backend.Failure {
         DispatchQueue.main.async { self.message(f.title, f.detail) }
       } catch {
@@ -1289,7 +1313,15 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHan
     project = d; termDir = d; baseURL = nil
     setTitle(localized("ターミナル — ", "Terminal — ") + URL(fileURLWithPath: d).lastPathComponent)
     guard let page = Pane.termPage else { return message(localized("ターミナルの画面が見つかりません。", "Terminal resources are missing."), localized("アプリを入れ直してください（app/term がアプリに入っていません）。", "Reinstall Retriever. The app/term folder is missing from the app.")) }
+    termReady = false; termLoads += 1
     web.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
+    // 画面から「準備できた」が届かないまま 8 秒たったら、真っ白のままにせず、わけを出す（記録は ~/.dev-status/terminal.log）
+    let load = termLoads
+    DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+      guard let self = self, self.isTerm, !self.termReady, self.termLoads == load else { return }
+      Pane.termLog("8 秒待っても、ターミナルの画面の準備ができませんでした（\(page.path)）")
+      self.termFailed()
+    }
     // ファイル・画像・ブラウザの画像（ファイルの約束）のドロップを受けられるようにする（WKWebView がもともと受ける種類に足す）
     web.registerForDraggedTypes(Array(Set(web.registeredDraggedTypes + [.fileURL, .string] + TermFiles.imageTypes + NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) })))
     owner?.save()
@@ -1336,6 +1368,28 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHan
   static let promiseQueue: OperationQueue = { let q = OperationQueue(); q.qualityOfService = .userInitiated; return q }()
 
   func sendActive() { if isTerm { web.evaluateJavaScript("window.T && T.active(\(window?.isKeyWindow == true))") } }
+
+  // ターミナルの画面の準備ができたか（"ready" を受けたか）と、何回目に読んだ画面か（古い見張りを無視するため）
+  private var termReady = false, termLoads = 0, termCrashes = 0
+
+  // ターミナルで起きたことを ~/.dev-status/terminal.log に書き足す（開けない人に送ってもらうため）。大きくなりすぎたら作り直す
+  static func termLog(_ s: String) {
+    NSLog("Retriever terminal: %@", s)
+    let f = Backend.regDir.appendingPathComponent("terminal.log")
+    try? FileManager.default.createDirectory(at: Backend.regDir, withIntermediateDirectories: true)
+    let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+    let line = "\(ISO8601DateFormatter().string(from: Date())) v\(v) macOS \(ProcessInfo.processInfo.operatingSystemVersionString): \(s)\n"
+    if let h = try? FileHandle(forWritingTo: f), ((try? h.seekToEnd()) ?? 0) < 1_000_000 { h.write(Data(line.utf8)); try? h.close() }
+    else { try? Data(line.utf8).write(to: f) }
+  }
+
+  // ターミナルの画面が動かなかったとき。面にわけと、記録の場所を出す
+  func termFailed() {
+    shell?.stop(); shell = nil
+    message(localized("ターミナルを開けませんでした。", "Could not open the terminal."),
+            localized("記録を ~/.dev-status/terminal.log に残しました。⌘J でもう一度開けます。直らないときは、この記録を送ってください。",
+                      "Details were written to ~/.dev-status/terminal.log. Press ⌘J to try again. If it keeps failing, please send that file."))
+  }
 
   func stopShell() {
     shell?.stop(); shell = nil
@@ -1386,10 +1440,19 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHan
     let url = m.frameInfo.request.url ?? web.url
     if m.name == "term" {
       // アプリに入っているターミナルの画面からだけ受け取る
-      guard isTerm, let u = url, u.isFileURL, let page = Pane.termPage, u.standardizedFileURL.path == page.standardizedFileURL.path else { return }
+      // 場所は本当の場所どうしで比べる（アプリの置き場所にシンボリックリンクが入っていても受け取れるように）
+      guard isTerm, let u = url, u.isFileURL, let page = Pane.termPage, Backend.real(u.path) == Backend.real(page.path) else {
+        if isTerm { Pane.termLog("受け取らなかった知らせ: \(t) from \(url?.absoluteString ?? "?")") }
+        return
+      }
       let cols = (body["cols"] as? NSNumber)?.intValue ?? 80, rows = (body["rows"] as? NSNumber)?.intValue ?? 24
       switch t {
+      case "error": if let s = body["m"] as? String { Pane.termLog(s) }
+      case "fatal":
+        termReady = true
+        Pane.termLog("ターミナルの画面を読み込めませんでした: " + ((body["m"] as? String) ?? ""))
       case "ready":
+        termReady = true
         web.evaluateJavaScript(TermPrefs.js); sendActive()
         unacked = 0; if readPaused { readPaused = false; shell?.resume() }
         if let s = shell { s.resize(cols: cols, rows: rows) } else { startShell(cols: cols, rows: rows) }
@@ -1414,7 +1477,8 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHan
 
   // その URL が、そのプロジェクトで動いている Retriever のサーバーか（一度起動したプロジェクトで、ポートが server.json と同じ）
   static func isDashboard(_ u: URL, project: String?) -> Bool {
-    guard let p = project, Backend.projects().contains(where: { $0.root == p }),
+    // 場所は本当の場所どうしで比べる（シンボリックリンクを通った場所で開いていても、同じプロジェクトとわかるように）
+    guard let p = project.map(Backend.real), Backend.projects().contains(where: { Backend.real($0.root) == p }),
           let d = try? Data(contentsOf: URL(fileURLWithPath: p).appendingPathComponent(".dev-status/server.json")),
           let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let port = (j["port"] as? NSNumber)?.intValue else { return false }
     return u.port == port
@@ -1463,6 +1527,18 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHan
   func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
     let a = NSAlert(); a.messageText = message; a.addButton(withTitle: "OK"); a.addButton(withTitle: localized("やめる", "Cancel"))
     if let w = window { a.beginSheetModal(for: w) { r in completionHandler(r == .alertFirstButtonReturn) } } else { completionHandler(a.runModal() == .alertFirstButtonReturn) }
+  }
+
+  // 画面を動かしている処理が落ちたとき（GPU の描画で落ちることがある）。ターミナルなら、GPU を使わない描き方で読み直す。
+  // シェルは動いたままなので、読み直した画面が "ready" を送ると、そのままつながる。3 回落ちたら、読み直すのをやめて、わけを出す。
+  func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+    guard isTerm, let page = Pane.termPage else { return }
+    Pane.termLog("ターミナルの画面の処理が止まりました（\(termCrashes + 1) 回目）。GPU を使わずに読み直します")
+    termCrashes += 1
+    if termCrashes > 2 { return termFailed() }
+    termReady = false; termLoads += 1
+    let u = URL(string: page.absoluteString + "?gpu=0") ?? page
+    web.loadFileURL(u, allowingReadAccessTo: page.deletingLastPathComponent())
   }
 
   // サーバーが入れ替わって一瞬つながらなかったときは、少し待って読み直す
