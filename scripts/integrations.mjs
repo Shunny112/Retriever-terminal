@@ -13,6 +13,7 @@
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
+import os from "node:os";
 import { execFile } from "node:child_process";
 
 export const STATUS_PAGES = {
@@ -28,39 +29,47 @@ export const STATUS_PAGES = {
 
 // 手元で動かしてよいコマンド。「読むだけ」のものに限る。設定ファイルに書かれていても、ここに無いものは動かさない
 // （他人のリポジトリの設定を開いたときに、勝手に何かを実行されないようにするため）。
-// 値は、許す「サブコマンド」の並び。先頭の語がこの並びのどれかに一致したものだけ通す。
+// 1件 = サブコマンドの並び + 付けてよい引数。引数は「サブコマンドごと」に決める（同じ -n でも、git log では数字を取るが git tag では別の意味になるため）。
+//   flags: 値を取らない引数 / values: 値を1つ取る引数（値は正規表現に合うものだけ。--x=値 の形も同じ） / positional: 位置引数の形（無ければ付けられない）
+const NUM = /^\d{1,3}$/, WORD = /^[\w.-]{1,60}$/, FIELDS = /^[\w,]{1,200}$/, TEMPLATE = /^[\w{}.\s,:|\t-]{1,200}$/;
+const sub = (...a) => (spec = {}) => ({ sub: a, ...spec });
+const GH_LIST = { values: { "--json": FIELDS, "--limit": NUM, "-L": NUM, "--state": /^(open|closed|merged|all)$/, "--status": WORD, "--branch": /^[\w./-]{1,100}$/, "--workflow": WORD } };
+const DOCKER_LS = { flags: ["-a", "--all", "--no-trunc", "-q", "--quiet"], values: { "--format": TEMPLATE } };
+const NPM_LS = { flags: ["--json", "--long", "--all", "-a"], values: { "--depth": NUM } };
 export const READ_ONLY = {
-  docker: [["ps"], ["images"], ["compose", "ps"], ["container", "ls"], ["version"], ["info"]],
-  gh: [["run", "list"], ["pr", "list"], ["pr", "status"], ["issue", "list"], ["release", "list"], ["workflow", "list"]],
-  git: [["status"], ["branch"], ["log"], ["stash", "list"], ["tag"], ["remote"]], // 名前を足す・消す形（git branch 名前、git remote add など）は、下の引数の検査で落ちる
-  vercel: [["ls"], ["list"], ["whoami"], ["project", "ls"], ["env", "ls"]],
-  flyctl: [["status"], ["apps", "list"], ["releases"]],
-  fly: [["status"], ["apps", "list"], ["releases"]],
-  wrangler: [["whoami"], ["deployments", "list"], ["deployments", "status"]],
-  supabase: [["status"], ["projects", "list"], ["migration", "list"]],
-  kubectl: [["get"], ["top"], ["version"]],
-  npm: [["outdated"], ["ls"]],
-  pnpm: [["outdated"], ["ls"]],
-  netlify: [["status"], ["sites:list"]],
-  heroku: [["apps"], ["ps"], ["releases"]],
-  railway: [["status"]],
-  terraform: [["version"], ["state", "list"]],
-  aws: [["sts", "get-caller-identity"], ["s3", "ls"], ["ec2", "describe-instances"]],
-  gcloud: [["config", "list"], ["run", "services", "list"]],
+  docker: [sub("ps")(DOCKER_LS), sub("images")(DOCKER_LS), sub("compose", "ps")(DOCKER_LS), sub("container", "ls")(DOCKER_LS), sub("version")({ values: { "--format": TEMPLATE } }), sub("info")({ values: { "--format": TEMPLATE } })],
+  gh: [sub("run", "list")(GH_LIST), sub("pr", "list")(GH_LIST), sub("pr", "status")(), sub("issue", "list")(GH_LIST), sub("release", "list")(GH_LIST), sub("workflow", "list")(GH_LIST)],
+  git: [sub("status")({ flags: ["--short", "-s", "-b", "--porcelain"] }), sub("branch")({ flags: ["-a", "-r", "-v", "--list"] }), sub("log")({ flags: ["--oneline"], values: { "-n": NUM } }), sub("stash", "list")(), sub("tag")({ flags: ["--list", "-l"] }), sub("remote")({ flags: ["-v"] })],
+  vercel: [sub("ls")(), sub("list")(), sub("whoami")(), sub("project", "ls")(), sub("env", "ls")()],
+  flyctl: [sub("status")(), sub("apps", "list")(), sub("releases")()],
+  fly: [sub("status")(), sub("apps", "list")(), sub("releases")()],
+  wrangler: [sub("whoami")(), sub("deployments", "list")(), sub("deployments", "status")()],
+  supabase: [sub("status")(), sub("projects", "list")(), sub("migration", "list")()],
+  kubectl: [sub("get")({ flags: ["-A", "--all-namespaces"], values: { "-n": WORD, "-o": /^(json|wide|name)$/ }, positional: /^[a-z][a-z./-]{0,40}$/ }), sub("top")({ values: { "-n": WORD }, positional: /^(pods?|nodes?)$/ }), sub("version")()],
+  npm: [sub("outdated")({ flags: ["--json", "--long", "--all"] }), sub("ls")(NPM_LS)],
+  pnpm: [sub("outdated")({ flags: ["--long"] }), sub("ls")(NPM_LS)],
+  netlify: [sub("status")(), sub("sites:list")()],
+  heroku: [sub("apps")(), sub("ps")(), sub("releases")()],
+  railway: [sub("status")()],
+  terraform: [sub("version")(), sub("state", "list")()],
+  aws: [sub("sts", "get-caller-identity")(), sub("ec2", "describe-instances")()],
+  gcloud: [sub("config", "list")(), sub("run", "services", "list")()],
 };
-// サブコマンドのあとに付けてよい引数。ここに無い引数（ファイルに書く --output、実行する --exec、名前を足す・消す位置引数など）は通さない。
-const SAFE_FLAGS = new Set(["--json", "--oneline", "--short", "-s", "-b", "--porcelain", "-a", "--all", "-r", "-v", "--verbose", "--list", "-l", "--no-trunc", "--long", "--depth", "--outdated", "--format", "--limit", "-L", "-n", "--state", "--status", "--workflow", "--branch"]);
-// 次の引数を「値」として取るもの（--format '{{.Names}}'、-n 5 など）。--flag=値 の形も同じ扱い
-const VALUE_FLAGS = new Set(["--json", "--format", "--limit", "-L", "-n", "--state", "--status", "--workflow", "--branch", "--depth"]);
-function badArgs(args) {
+// サブコマンドのあとの引数を、そのサブコマンドの仕様で1つずつ調べる。通らない引数があれば、それを返す
+function badArgs(args, spec) {
+  const flags = new Set(spec.flags || []), values = spec.values || {};
   for (let i = 0; i < args.length; i++) {
-    const a = args[i], eq = a.indexOf("="), name = a.startsWith("--") && eq > 0 ? a.slice(0, eq) : a;
-    if (!SAFE_FLAGS.has(name)) return a;
-    if (VALUE_FLAGS.has(name) && eq < 0) { if (i + 1 >= args.length) { if (name !== "--json") return a; } else i++; } // 値は次の1つ。--json は値なしでもよい
+    const a = args[i], eq = a.startsWith("--") ? a.indexOf("=") : -1, name = eq > 0 ? a.slice(0, eq) : a;
+    if (name in values) {
+      const v = eq > 0 ? a.slice(eq + 1) : args[++i];
+      if (v == null || v.startsWith("-") || !values[name].test(v)) return a; // 値は必ず形が合うもの。次の引数が「-」で始まるなら値とは見なさない（引数の読み違いで素通りさせない）
+    } else if (eq > 0 || !flags.has(a)) {
+      if (!a.startsWith("-") && spec.positional && spec.positional.test(a)) continue;
+      return a;
+    }
   }
   return "";
 }
-
 const STATUS_ORDER = { bad: 3, warn: 2, ok: 1, info: 0, unknown: 0 };
 const short = (s, n = 120) => { s = String(s ?? "").replace(/\s+/g, " ").trim(); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
 const tick = () => performance.now();
@@ -92,11 +101,22 @@ async function checkStatuspage(d) {
   return { status, summary: desc || "—", rows, url: safeLink(j.page?.url) || base };
 }
 
+// トークンを送ってよい宛先は、プロジェクトの設定ではなく、自分のパソコンの ~/.dev-status/trusted-hosts.json で決める
+//   例: { "DEV_STATUS_MY_API": ["api.example.com"] }（プロジェクトの設定を書き換えられても、ここに無い宛先にはトークンを送らない）
+function trustedHosts(name) {
+  try {
+    const home = process.env.DEV_STATUS_HOME ? path.resolve(process.env.DEV_STATUS_HOME) : path.join(os.homedir(), ".dev-status");
+    const j = JSON.parse(fs.readFileSync(path.join(home, "trusted-hosts.json"), "utf8"));
+    return Array.isArray(j[name]) ? j[name].map(String) : [];
+  } catch { return []; }
+}
 async function checkHttp(d) {
   const headers = { accept: "application/json", ...(d.headers && typeof d.headers === "object" ? d.headers : {}) };
   if (d.tokenEnv) {
     const t = process.env[d.tokenEnv];
     if (!t) return { status: "unknown", summary: `環境変数 ${d.tokenEnv} がありません`, rows: [] };
+    let host = ""; try { host = new URL(d.url).host; } catch {}
+    if (!trustedHosts(d.tokenEnv).includes(host)) return { status: "unknown", summary: `${host} にトークンを送ってよいか、まだ許可されていません（~/.dev-status/trusted-hosts.json に ${d.tokenEnv} の宛先として書いてください）`, rows: [], blocked: true };
     headers.authorization = `Bearer ${t}`;
   }
   const t0 = tick();
@@ -125,12 +145,23 @@ export function allowedCommand(cmd) {
   if (!Array.isArray(cmd) || !cmd.length || cmd.some(x => typeof x !== "string")) return "コマンドは文字列の配列で書いてください";
   const [bin, ...args] = cmd;
   if (bin.includes("/") || bin.includes("\\")) return "コマンド名にパスは使えません（PATH にあるものだけ）";
-  const ok = READ_ONLY[bin];
-  if (!ok) return `${bin} は読み取り専用の許可リストにありません`;
-  if (!ok.some(sub => sub.every((s, i) => args[i] === s))) return `${bin} ${args[0] || ""} は許可リストにありません（読み取りだけ許しています）`;
-  const rest = args.slice(ok.find(sub => sub.every((s, i) => args[i] === s)).length);
-  const bad = badArgs(rest);
+  const specs = READ_ONLY[bin];
+  if (!specs) return `${bin} は読み取り専用の許可リストにありません`;
+  const spec = specs.find(sp => sp.sub.every((x, i) => args[i] === x));
+  if (!spec) return `${bin} ${args[0] || ""} は許可リストにありません（読み取りだけ許しています）`;
+  const bad = badArgs(args.slice(spec.sub.length), spec);
   if (bad) return `引数「${short(bad, 30)}」は許可リストにありません（読み取りの引数だけ許しています）`;
+  return "";
+}
+// 実行ファイルは、PATH のうちプロジェクトの外にあるものだけから探す（プロジェクトの中に置かれた同名の実行ファイルを動かさないため）
+function findBin(bin, ROOT) {
+  const exts = process.platform === "win32" ? (process.env.PATHEXT || ".EXE;.CMD;.BAT").split(";") : [""];
+  for (const dir of String(process.env.PATH || "").split(path.delimiter)) {
+    if (!dir || !path.isAbsolute(dir)) continue;
+    const d = path.resolve(dir); let real = d; try { real = fs.realpathSync(d); } catch {}
+    if (d === ROOT || d.startsWith(ROOT + path.sep) || real === ROOT || real.startsWith(ROOT + path.sep)) continue;
+    for (const e of exts) { const f = path.join(d, bin + e); try { if (fs.statSync(f).isFile()) return f; } catch {} }
+  }
   return "";
 }
 function checkCommand(d, ROOT) {
@@ -139,7 +170,9 @@ function checkCommand(d, ROOT) {
   const cwd = d.cwd ? path.resolve(ROOT, d.cwd) : ROOT;
   if (cwd !== ROOT && !cwd.startsWith(ROOT + path.sep)) return Promise.resolve({ status: "unknown", summary: "cwd はプロジェクトの中だけです", rows: [], blocked: true });
   return new Promise(resolve => {
-    execFile(d.cmd[0], d.cmd.slice(1), { cwd, timeout: 20000, maxBuffer: 2 << 20, env: { ...process.env, NO_COLOR: "1", CI: "1" } }, (e, out, err) => {
+    const exe = findBin(d.cmd[0], ROOT);
+    if (!exe) return resolve({ status: "unknown", summary: `${d.cmd[0]} が入っていません`, rows: [], missing: true });
+    execFile(exe, d.cmd.slice(1), { cwd, timeout: 20000, maxBuffer: 2 << 20, env: { ...process.env, NO_COLOR: "1", CI: "1" } }, (e, out, err) => {
       if (e && e.code === "ENOENT") return resolve({ status: "unknown", summary: `${d.cmd[0]} が入っていません`, rows: [], missing: true });
       const lines = String(out || "").split("\n").map(s => s.trimEnd()).filter(Boolean);
       const body = d.skipHeader ? lines.slice(1) : lines;

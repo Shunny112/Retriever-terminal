@@ -268,6 +268,7 @@ globalThis.retrieverEnglish = {
     [/^(\d+)件$/, "$1"],
     [/^(.+) の障害情報$/, "$1 status"], [/^(\d+)件 異常$/, "$1 with problems"], [/^(\d+)件 注意$/, "$1 need attention"], [/^(\d+)件 問題なし$/, "$1 OK"],
     [/^最後の動き: (.+)$/, (_, a) => "Last activity: " + en(a)], [/^いま$/, "just now"], [/^(.+) に確認（(\d+) ms）$/, "Checked at $1 ($2 ms)"],
+    [/^(.+) にトークンを送ってよいか、まだ許可されていません（~\/.dev-status\/trusted-hosts.json に (.+) の宛先として書いてください）$/, "Not yet allowed to send $2 to $1 (add it to ~/.dev-status/trusted-hosts.json)"],
     [/^(\d+) 番で待ち受け中$/, "Listening on port $1"], [/^(\d+) 番は空いています（動いていません）$/, "Port $1 is free (not running)"],
     [/^(.+) が入っていません$/, "$1 is not installed"], [/^環境変数 (.+) がありません$/, "Environment variable $1 is not set"],
     [/^応答が想定と違います（(\d+)）$/, "Unexpected response ($1)"], [/^10秒で応答なし$/, "No response in 10 s"], [/^まだ動きがありません$/, "No activity yet"],
