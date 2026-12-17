@@ -172,7 +172,9 @@ function checkCommand(d, ROOT) {
   return new Promise(resolve => {
     const exe = findBin(d.cmd[0], ROOT);
     if (!exe) return resolve({ status: "unknown", summary: `${d.cmd[0]} が入っていません`, rows: [], missing: true });
-    execFile(exe, d.cmd.slice(1), { cwd, timeout: 20000, maxBuffer: 2 << 20, env: { ...process.env, NO_COLOR: "1", CI: "1" } }, (e, out, err) => {
+    // git は、リポジトリの設定（.git/config）に書かれたコマンド（core.fsmonitor など）を動かすことがある。許可リストを通ったあとで、それを打ち消す引数を付ける
+    const hard = d.cmd[0] === "git" ? ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.devNull, "-c", "core.pager=cat", "-c", "diff.external=", "-c", "core.sshCommand=false"] : [];
+    execFile(exe, [...hard, ...d.cmd.slice(1)], { cwd, timeout: 20000, maxBuffer: 2 << 20, env: { ...process.env, NO_COLOR: "1", CI: "1", GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1" } }, (e, out, err) => {
       if (e && e.code === "ENOENT") return resolve({ status: "unknown", summary: `${d.cmd[0]} が入っていません`, rows: [], missing: true });
       const lines = String(out || "").split("\n").map(s => s.trimEnd()).filter(Boolean);
       const body = d.skipHeader ? lines.slice(1) : lines;
