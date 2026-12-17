@@ -295,7 +295,7 @@ public final class ProjectEngine: ProjectSource {
 
   nonisolated static func eventKind(_ t: String) -> String {
     if Re.test(t, "応答|Access|の版が変わりました") { return "sites" }
-    if Re.test(t, "PR #|が進みました") { return "github" }
+    if Re.test(t, "PR #|が進みました|をリリースしました|Actions が失敗") { return "github" }
     if Re.test(t, "コミット|作業ブランチ") { return "local" }
     return ""
   }

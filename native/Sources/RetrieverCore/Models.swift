@@ -54,12 +54,40 @@ public struct HeadCommit: Codable, Hashable, Sendable {
   public var sha: String
 }
 
+// 以下の3つは Node 版が足した項目（直接 push の運用でも GitHub の様子が分かるように）。古い JSON にも無くて読める。
+public struct RepoCommit: Codable, Hashable, Sendable {
+  public var sha: String
+  public var msg: String
+  public var author: String?
+  public var at: String
+  public var url: String?
+}
+
+public struct RepoRun: Codable, Hashable, Sendable {
+  public var name: String
+  public var title: String?
+  public var result: String       // "成功" "失敗あり" "実行中" "取り消し" "スキップ"
+  public var at: String
+  public var url: String?
+}
+
+public struct RepoRelease: Codable, Hashable, Sendable {
+  public var tag: String
+  public var name: String?
+  public var at: String
+  public var url: String?
+}
+
 public struct RepoState: Codable, Hashable, Sendable {
   public var error: String?
   public var open: [PullRequest]
   public var merged: [PullRequest]
   public var mergedAll: [String]  // マージした時刻の一覧（グラフ用、30日）
   public var head: HeadCommit?
+  public var commits: [RepoCommit]?       // 既定ブランチの最近のコミット（10件）
+  public var runs: [RepoRun]?             // 既定ブランチの Actions の最近の実行（5件）。[] は「Actions なし」
+  public var releases: [RepoRelease]?     // 最新のリリース（3件）
+  public var commitsAll: [String]?        // 既定ブランチのコミット時刻の一覧（グラフ用、30日）
 }
 
 // MARK: - 手元の git
