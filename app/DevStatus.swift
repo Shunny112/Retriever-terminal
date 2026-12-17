@@ -1318,7 +1318,8 @@ final class Pane: NSView, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHan
       }
       return true
     }
-    if let s = pb.string(forType: .string), !s.isEmpty { insertText(s); return true }
+    // ドロップした文字は 1 行にする（改行で動き出さないように）。制御文字は画面の側（T.paste）で取り除く
+    if let s = pb.string(forType: .string), !s.isEmpty { insertText(s.components(separatedBy: .newlines).joined(separator: " ")); return true }
     return false
   }
   static let promiseQueue: OperationQueue = { let q = OperationQueue(); q.qualityOfService = .userInitiated; return q }()
