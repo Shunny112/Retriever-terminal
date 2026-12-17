@@ -83,6 +83,7 @@ sh "SKILL_DIR/scripts/stop.sh" <プロジェクト>
 - `docs.categories`: 資料のカテゴリを決め直すときに使う。`{ "development": "開発メモ", "notes/2026": "議事録" }` のように、フォルダ（または資料のパス）とカテゴリ名を書く。書かなければ、フォルダ名（adr、design、development など）とファイル名（requirements、status など）から自動で分ける。番号だけ違う同じ資料（requirements_v0.2.md と v0.3 など）は、古い番号に「古い版」と付けて、ふだんは一覧に出さない。
 - `activity.files`: ファイルの保存を見張って「いま作業していること」の欄に出す。false で止める。
 - `activity.agents`: Claude Code と Codex の作業記録を読み、このプロジェクトでの AI の動き（編集したファイル、実行したコマンドの説明、指示待ちかどうか）を出す。false で止める。
+- **連携**（ほかの道具・サービス）: Vercel・Netlify・Supabase・Docker など、プロジェクトのファイルから使っていそうなものを自動で拾って「連携」の画面に出す。足すときは `"integrations": [{ "type": "statuspage"|"http"|"command"|"port"|"activity", ... }]`。コマンドは読み取り専用の許可リストだけ、トークンは環境変数の名前（`DEV_STATUS_` で始まるもの）だけを書く。詳しくは README の「連携」。止めるなら `"integrations": false`。
 - 設定を変えたら `stop.sh` → `start.sh` で読み直す。
 
 ## 置き場所と安全

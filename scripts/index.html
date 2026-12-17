@@ -326,6 +326,18 @@ h3 { font-size:13px; font-weight:600; margin:18px 0 8px; line-height:1.4; color:
 .cols { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap:0 32px; align-items:start; }
 .cols > .card { margin-bottom:18px; }
 
+/* 連携 */
+.tool-h { display:flex; align-items:center; gap:8px; margin:0 0 4px; }
+.tool-h h3 { margin:0; flex:1; min-width:0; }
+.tool-h .st { width:9px; height:9px; border-radius:50%; background:var(--line); flex:none; }
+.tool-h .st.ok { background:var(--green); } .tool-h .st.warn { background:var(--yellow); } .tool-h .st.bad { background:var(--bad); }
+.tool-sum { margin:0 0 6px; font-size:13px; }
+.tool-sum.bad { color:var(--bad); font-weight:600; }
+.tool-rows { margin:6px 0 0; padding:0; list-style:none; font-size:12.5px; border-top:1px solid var(--line); }
+.tool-rows li { display:flex; gap:10px; padding:4px 0; border-bottom:1px solid var(--line); }
+.tool-rows li b { font-weight:500; color:var(--sub); flex:none; max-width:45%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.tool-rows li span { min-width:0; overflow-wrap:anywhere; }
+.tools-help { margin-top:6px; line-height:1.8; }
 /* 表 */
 table { width:100%; border-collapse:collapse; font-size:13px; }
 th, td { text-align:left; vertical-align:top; padding:7px 10px; border-bottom:1px solid var(--line); }
@@ -517,8 +529,9 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
     <button type="button" role="tab" data-tab="local"><span class="ico"><svg viewBox="0 0 16 16"><rect x="3" y="3.5" width="10" height="7" rx="1"/><path d="M1.5 12.5h13"/></svg></span><span class="lab">手元の作業</span><span class="n" id="n-local"></span><kbd>2</kbd></button>
     <button type="button" role="tab" data-tab="sites"><span class="ico"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c1.8 2 1.8 10 0 12M8 2c-1.8 2-1.8 10 0 12"/></svg></span><span class="lab">本番</span><span class="n" id="n-sites"></span><kbd>3</kbd></button>
     <button type="button" role="tab" data-tab="github"><span class="ico"><svg viewBox="0 0 16 16"><circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="5.5" r="1.5"/><path d="M4.5 5v6M11.5 7c0 3-7 2-7 4"/></svg></span><span class="lab">GitHub</span><span class="n" id="n-github"></span><kbd>4</kbd></button>
-    <button type="button" role="tab" data-tab="docs"><span class="ico"><svg viewBox="0 0 16 16"><path d="M4 1.5h5.5l3 3v10h-8.5z"/><path d="M9.5 1.5v3h3M6 8h4.5M6 10.5h4.5"/></svg></span><span class="lab">資料</span><span class="n" id="n-docs"></span><kbd>5</kbd></button>
-    <button type="button" role="tab" data-tab="memo"><span class="ico"><svg viewBox="0 0 16 16"><path d="M10.5 2.5l3 3-8 8H2.5v-3z"/></svg></span><span class="lab">メモ</span><kbd>6</kbd></button>
+    <button type="button" role="tab" data-tab="tools"><span class="ico"><svg viewBox="0 0 16 16"><path d="M6 2.5v3M10 2.5v3M4 5.5h8v3a4 4 0 0 1-8 0zM8 12.5v1.5"/></svg></span><span class="lab">連携</span><span class="n" id="n-tools"></span><kbd>5</kbd></button>
+    <button type="button" role="tab" data-tab="docs"><span class="ico"><svg viewBox="0 0 16 16"><path d="M4 1.5h5.5l3 3v10h-8.5z"/><path d="M9.5 1.5v3h3M6 8h4.5M6 10.5h4.5"/></svg></span><span class="lab">資料</span><span class="n" id="n-docs"></span><kbd>6</kbd></button>
+    <button type="button" role="tab" data-tab="memo"><span class="ico"><svg viewBox="0 0 16 16"><path d="M10.5 2.5l3 3-8 8H2.5v-3z"/></svg></span><span class="lab">メモ</span><kbd>7</kbd></button>
   </nav>
   <div class="side-sec" id="side-pins" hidden>
     <div class="side-h"><span>必須の資料</span><span id="side-pins-n"></span></div>
@@ -526,7 +539,7 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
   </div>
   <div class="side-foot">
     <span class="k"><kbd>⌘</kbd><kbd>K</kbd></span><span>探す</span>
-    <span class="k"><kbd>1</kbd>〜<kbd>6</kbd></span><span>画面</span>
+    <span class="k"><kbd>1</kbd>〜<kbd>7</kbd></span><span>画面</span>
     <span class="k"><kbd>J</kbd><kbd>K</kbd></span><span>次・前の資料</span>
     <span class="k"><kbd>⌘</kbd><kbd>B</kbd></span><span>この一覧を閉じる・出す</span>
     <span class="k app-only"><kbd>⌘</kbd><kbd>J</kbd></span><span class="app-only">ターミナル</span>
@@ -626,6 +639,12 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
     <svg class="chart" id="bars" viewBox="0 0 1120 220" role="img" aria-label="1日ごとにマージした PR の数"></svg>
     <details class="tbl"><summary>表で見る</summary><table id="bar-tbl"></table></details>
   </div>
+</section>
+
+<section class="pane" data-pane="tools" id="sec-tools">
+  <h2>連携 <small>ほかの道具・サービスの状況を、AI を使わずに読み取りだけで集めています</small></h2>
+  <div class="cols" id="tools"></div>
+  <p class="sub tools-help">プロジェクトのファイルから、使っていそうな道具を自動で拾っています。足したいものは .dev-status/config.json の "integrations" に書きます。書き方は README の「連携」を見てください。</p>
 </section>
 
 <section class="pane" data-pane="docs" id="sec-docs">
@@ -743,7 +762,7 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
     <p class="wz-lead">よく使うキーです。</p>
     <ul class="wz-keys">
      <li><span><kbd>⌘</kbd><kbd>K</kbd></span>画面・資料・プロジェクト・操作を探す</li>
-     <li><span><kbd>1</kbd>〜<kbd>6</kbd></span>画面を切り替える</li>
+     <li><span><kbd>1</kbd>〜<kbd>7</kbd></span>画面を切り替える</li>
      <li><span><kbd>J</kbd><kbd>K</kbd></span>次・前の資料</li>
      <li><span><kbd>⌘</kbd><kbd>B</kbd></span>左の一覧を閉じる・出す</li>
      <li class="app-only"><span><kbd>⌘</kbd><kbd>J</kbd></span>この面の右にターミナルを開く</li>
@@ -820,8 +839,8 @@ const setClass = (e, c) => { if (e.className !== c) e.className = c; };
 // ほかの画面の欄は、その画面を開いたときに描く。ページが見えていないとき（ほかのタブ・しまった窓）は、見えたときに描く。
 let lastState = null;
 const dirty = new Set();
-const SEC_PANE = { activity: "overview", events: "overview", local: "local", sites: "sites", repos: "github" };
-const SEC_OF = { activity: ["activity"], events: ["events"], local: ["local", "activity"], sites: ["sites"], siteDefs: ["sites"], repos: ["repos"], repoDefs: ["repos", "local"] };
+const SEC_PANE = { tools: "tools", activity: "overview", events: "overview", local: "local", sites: "sites", repos: "github" };
+const SEC_OF = { tools: ["tools"], activity: ["activity"], events: ["events"], local: ["local", "activity"], sites: ["sites"], siteDefs: ["sites"], repos: ["repos"], repoDefs: ["repos", "local"] };
 // ページが見えていないとき（ほかのタブ・しまった窓・アプリの別のタブ）は描かない。見えたときに最新の状態で一度だけ描く。
 const HIDDEN = () => document.visibilityState === "hidden";
 // 日時の書式は一度だけ作って使い回す（toLocaleString に毎回書式を渡すと、そのたびに作り直して重い）
@@ -1057,6 +1076,10 @@ function renderTiles(st) {
       tabCount("#n-github", open.length ? String(open.length) : "", fail > 0);
     }
   }
+  if ((st.tools || []).length) {
+    const tl = st.tools, bad = tl.filter(x => x.status === "bad"), warn = tl.filter(x => x.status === "warn"), top = bad[0] || warn[0];
+    t.push(["tools", "連携", bad.length ? `${bad.length}件 異常` : warn.length ? `${warn.length}件 注意` : `${tl.length}件 問題なし`, bad.length ? "bad" : "", top ? `${top.name}: ${top.summary}` : "ほかの道具・サービスも読み取りだけで確認"]);
+  }
   // 色を付けるのは「困っている」ときだけ（赤）。うまくいっている所は、ふつうの文字のまま。
   $("#tiles").innerHTML = t.map(([tab, k, v, c, d]) => `<button type="button" data-go="${tab}"><span class="k">${k}</span><span class="v ${c === "bad" ? "bad" : ""}">${esc(v)}</span><span class="d">${esc(d)}</span></button>`).join("");
   $("#tiles").querySelectorAll("button").forEach(b => b.onclick = () => b.dataset.go === "overview" ? $("#sec-act").scrollIntoView({ behavior: "smooth" }) : showTab(b.dataset.go));
@@ -1069,6 +1092,10 @@ function onState(st, keys) {
   if (has("activity") && st.activity?.on.agents && typeof noteAi === "function") noteAi(st.activity);
   if (has("events")) noteEvents(st);
   if (has("repoDefs") || has("siteDefs")) { paneHide("local", !st.repoDefs.some(d => d.local)); paneHide("sites", !st.siteDefs.length); paneHide("github", !st.repoDefs.some(d => d.repo)); }
+  if (has("tools")) {
+    const tl = st.tools || [], nb = tl.filter(x => x.status === "bad").length, nw = tl.filter(x => x.status === "warn").length;
+    paneHide("tools", !tl.length); tabCount("#n-tools", nb ? String(nb) : nw ? String(nw) : "", nb > 0);
+  }
   if (has("checked")) {
     setText("#t-local", st.checked.local ? fmt(st.checked.local).split(" ").pop() : "—");
     setText("#t-sites", st.checked.sites ? fmt(st.checked.sites).split(" ").pop() : "—");
@@ -1077,6 +1104,15 @@ function onState(st, keys) {
   renderTiles(st);
   for (const k of keys || Object.keys(SEC_OF)) for (const s of SEC_OF[k] || []) dirty.add(s);
   flush();
+}
+const TOOL_ST = { ok: "正常", warn: "注意", bad: "異常", info: "", unknown: "確認できない" };
+const httpOnly = u => /^https?:\/\//i.test(String(u || "")) ? u : "";
+function renderTools(st) {
+  $("#tools").innerHTML = (st.tools || []).map(x => `<div class="card">
+    <div class="tool-h"><span class="st ${x.status}" title="${TOOL_ST[x.status] || ""}"></span><h3>${httpOnly(x.url) ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.name)}</a>` : esc(x.name)}</h3>${x.auto ? '<span class="chip">自動</span>' : ""}<span class="chip mono" translate="no">${esc(x.type)}</span></div>
+    <p class="tool-sum ${x.status === "bad" ? "bad" : ""}">${esc(x.pending ? "確かめています" : x.summary)}</p>
+    ${x.rows.length ? `<ul class="tool-rows">${x.rows.map(r => `<li><b>${esc(r.k)}</b><span>${httpOnly(r.url) ? `<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.v)}</a>` : esc(r.v)}</span></li>`).join("")}</ul>` : ""}
+    <p class="sub" style="margin:8px 0 0;font-size:11.5px">${x.checkedAt ? `${fHM(x.checkedAt)} に確認（${x.ms} ms）` : ""}</p></div>`).join("");
 }
 function renderSites(st) {
   $("#sites").innerHTML = st.siteDefs.map(d => {
@@ -1136,7 +1172,7 @@ function renderEvents(st) {
   $("#events").innerHTML = st.events.length ? st.events.map(e => `<li class="${freshEvents.has(e.at + e.text) ? "new" : ""}"><time>${fmt(e.at)}</time><span>${esc(e.text)}</span></li>`).join("")
     : `<li class="empty">まだ変化はありません。コミット、ブランチの切り替え、PR の作成やマージ、本番の版の変更があると、ここに出ます。</li>`;
 }
-const SECTION = { activity: renderActivity, local: renderLocal, events: renderEvents, sites: renderSites, repos: renderRepos };
+const SECTION = { tools: renderTools, activity: renderActivity, local: renderLocal, events: renderEvents, sites: renderSites, repos: renderRepos };
 
 // ---- メモ ----
 const memoEl = $("#memo"), memoSt = $("#memo-status");
@@ -1810,7 +1846,7 @@ function cmdkAll() {
   items.push({ sec: "操作", t: "文字を変える", r: "色・背景・文字", run: () => IN_APP ? appSettings("look") : $("#theme-btn").click() });
   items.push({ sec: "操作", t: "はじめの案内をもう一度見る", r: "お知らせ・見た目・資料の確認", run: () => openWz() });
   items.push({ sec: "操作", t: "プロジェクトを追加する", run: () => { openPop(); showAdd(); } });
-  items.push({ sec: "操作", t: "メモを書く", r: "6", run: () => { showTab("memo"); memoEl.focus(); } });
+  items.push({ sec: "操作", t: "メモを書く", r: "7", run: () => { showTab("memo"); memoEl.focus(); } });
   if (typeof openNote === "function") items.push({ sec: "操作", t: "お知らせの設定", run: () => IN_APP ? appSettings("notify") : openNote() });
   return q ? items.filter(x => (x.t + " " + (x.s || "") + " " + x.sec + " " + (x.s ? "" : uiText(x.t)) + " " + uiText(x.sec)).toLowerCase().includes(q)).slice(0, 80) : items;
 }
