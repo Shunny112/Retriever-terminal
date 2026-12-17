@@ -22,7 +22,7 @@ Retriever is a Mac app that shows the current state of the project you are worki
 
 In the Mac app you can open projects in tabs, split a tab left/right or up/down, and float a pane.
 
-**Terminal.** Any pane can be a terminal. Press ⌘J (or the terminal button at the top right of the site) to open your usual shell next to the current pane, already in that project's folder. Choose "Open terminal" in a new tab to start one in your home folder. The terminal runs inside the app (xterm.js, bundled); keystrokes and output never pass through the site's server. You can pick the accent color, background tint and font, and hide the sidebar.
+**Terminal.** Any pane can be a terminal. Press ⌘J (or the terminal button at the top right of the site) to open your usual shell next to the current pane, already in that project's folder. Choose "Open terminal" in a new tab to start one in your home folder. The terminal runs inside the app (xterm.js, bundled); keystrokes and output never pass through the site's server. Drop files or images onto a terminal, or paste an image with ⌘V, to type their paths (images are saved as PNG in a temporary folder; nothing is run). Images printed with `imgcat` (iTerm2 format) or sixel show inline. ⌘F finds text and ⌘K clears the terminal. You can pick the accent color, background tint and font, and hide the sidebar.
 
 ## Install the Mac app
 
@@ -175,6 +175,8 @@ curl -fsSL https://raw.githubusercontent.com/Shunny112/chacking-real-tool/main/a
 面の上で右クリックすると、左・上にも分ける、面を浮かせる（小さな窓にして前に出しておく）などの操作が出ます。開いていたタブと面は、次に開いたときに戻ります。
 
 面をターミナルにすることもできます。面の見出しのターミナルの印、右クリックの「ターミナルを右に開く」、⌘J、サイトの右上の「ターミナル」ボタンのどれかで、その面の右に、そのプロジェクトのフォルダでいつものシェルが開きます。新しい面の一覧の「ターミナルを開く」からはホームのフォルダで開きます。シェルはアプリが動かし、文字の表示にはアプリに同梱した xterm.js（MIT ライセンス、`app/term/vendor/`）を使います。キーの入力と出力はアプリの中だけでやり取りし、サイトのサーバーは通りません。面を閉じるとシェルも終わります。
+
+ターミナルの面にファイルや画像をドロップするか、クリップボードの画像を ⌘V で貼ると、その場所が入力に入ります（画像は一時フォルダに PNG で保存します。Enter は押されません）。Claude Code や Codex に画像を渡すときに使えます。`imgcat` などで出した画像（iTerm2 の形式と sixel）はターミナルの中に表示され、⌘F で探す、⌘K で表示を消す、もできます。
 
 Xcode（または Command Line Tools）が入っていれば、このリポジトリのフォルダで次を実行すると、組み立てて「アプリケーション」フォルダに入れます。
 
