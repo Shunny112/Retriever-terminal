@@ -61,7 +61,7 @@ function log(text) { state.events.unshift({ at: now(), text }); state.events = s
 // ブラウザの通知は、タブを開いていて、そのページで許可したときにしか出ない。
 // Mac ではサーバーが自分で通知センターに出す（タブを閉じていても届く）。どれを出すかは prefs.json の notify で決める。
 const BOOT = Date.now(), noteSeen = new Map(), focused = new Map();
-const eventKind = t => /応答|Access|の版が変わりました/.test(t) ? "sites" : /PR #|が進みました/.test(t) ? "github" : /コミット|作業ブランチ/.test(t) ? "local" : "";
+const eventKind = t => /応答|Access|の版が変わりました/.test(t) ? "sites" : /PR #|が進みました|をリリースしました|Actions が失敗/.test(t) ? "github" : /コミット|作業ブランチ/.test(t) ? "local" : "";
 function macNotify(kind, title, body, key) {
   if (process.platform !== "darwin" || !kind) return false;
   const test = kind === "test";
@@ -176,24 +176,53 @@ function ciOf(rollup = []) {
   if (v.some(x => ["", "PENDING", "QUEUED", "IN_PROGRESS", "EXPECTED"].includes(x))) return "実行中";
   return "成功";
 }
+// 直接 push の運用（PR を使わない）でも様子が分かるよう、コミット・Actions・リリースも読む。
+// 回数を抑えるため、コミット一覧（先頭の確認も兼ねる）は毎回、Actions は3分、リリースと30日の本数は10分おきに読む。
+// 読めなかった部分だけ前の値を残し、ほかの部分は新しくする。
+const EXTRA_TTL = { runs: 180e3, releases: 600e3, pushes: 600e3 }, fetched = {};
+const runResult = x => x.status !== "completed" ? "実行中" : x.conclusion === "success" ? "成功" : x.conclusion === "cancelled" ? "取り消し" : x.conclusion === "skipped" || x.conclusion === "neutral" ? "スキップ" : "失敗あり";
+async function ghExtra(R, name, force, load) {
+  const k = R.key + ":" + name, t = Date.now();
+  if (!force && fetched[k] && t - fetched[k] < EXTRA_TTL[name]) return undefined;   // まだ新しい。前の値のまま
+  const v = await load(); fetched[k] = t; return v;
+}
 async function checkRepo(R) {
-  const r = { error: "" };
+  const r = { error: "" }, prev = state.repos[R.key], br = encodeURIComponent(R.branch);
+  const keep = k => prev?.[k];
   try {
-    const [open, merged, head] = await Promise.all([
+    const [open, merged, commits] = await Promise.all([
       gh(["pr", "list", "-R", R.repo, "--state", "open", "--limit", "30", "--json", "number,title,isDraft,headRefName,updatedAt,statusCheckRollup,url"]),
       gh(["pr", "list", "-R", R.repo, "--state", "merged", "--limit", "300", "--json", "number,title,mergedAt,url"]),
-      gh(["api", `repos/${R.repo}/commits/${encodeURIComponent(R.branch)}`, "--jq", "{sha: .sha[0:7], msg: (.commit.message|split(\"\\n\")[0]), at: .commit.committer.date}"]),
+      gh(["api", `repos/${R.repo}/commits?sha=${br}&per_page=10`, "--jq", "[.[] | {sha: .sha[0:7], msg: (.commit.message|split(\"\n\")[0]), author: (.commit.author.name // .author.login // \"\"), at: .commit.committer.date, url: .html_url}]"]),
     ]);
+    const head = commits[0] ? { sha: commits[0].sha, msg: commits[0].msg, at: commits[0].at } : undefined;
+    if (!head) throw new Error("コミットがまだありません");
+    const moved = !prev?.head || prev.head.sha !== head.sha;
     r.open = open.map(p => ({ n: p.number, title: p.title, draft: p.isDraft, branch: p.headRefName, at: p.updatedAt, ci: ciOf(p.statusCheckRollup), url: p.url }));
     r.merged = merged.slice(0, 6).map(p => ({ n: p.number, title: p.title, at: p.mergedAt, url: p.url }));
     r.mergedAll = merged.map(p => p.mergedAt);
-    r.head = head;
-    const prev = state.repos[R.key];
+    r.head = head; r.commits = commits;
+    // 追加で読むもの（Actions・リリース・30日のコミット数）。どれかが読めなくても、ほかは進める。
+    const since = new Date(Date.now() - 30 * 864e5).toISOString();
+    const [runs, rels, pushes] = await Promise.allSettled([
+      ghExtra(R, "runs", moved || !!prev?.runs?.some(x => x.result === "実行中"), async () => (await gh(["run", "list", "-R", R.repo, "--branch", R.branch, "--limit", "5", "--json", "workflowName,displayTitle,status,conclusion,createdAt,url"]))
+        .map(x => ({ name: x.workflowName || x.displayTitle || "", title: x.displayTitle || "", result: runResult(x), at: x.createdAt, url: x.url }))),
+      ghExtra(R, "releases", false, async () => (await gh(["api", `repos/${R.repo}/releases?per_page=5`, "--jq", "[.[] | select(.draft|not) | {tag: .tag_name, name: (.name // \"\"), at: (.published_at // .created_at), url: .html_url}]"])).slice(0, 3)),
+      ghExtra(R, "pushes", moved, async () => {
+        const all = [];
+        for (let pg = 1; pg <= 3; pg++) { const a = await gh(["api", `repos/${R.repo}/commits?sha=${br}&since=${since}&per_page=100&page=${pg}`, "--jq", "[.[].commit.committer.date]"]); all.push(...a); if (a.length < 100) break; }
+        return all;
+      }),
+    ]);
+    for (const [key, res] of [["runs", runs], ["releases", rels], ["commitsAll", pushes]]) r[key] = res.status === "fulfilled" && res.value !== undefined ? res.value : keep(key);
+    // 変化の記録（初回の読み込みでは記録しない）
     if (prev?.head && prev.head.sha !== head.sha) log(`${R.name}の ${R.branch} が進みました（${head.sha}: ${head.msg}）。`);
+    if (prev?.releases && r.releases?.length) { const seen = new Set(prev.releases.map(x => x.tag)), nw = r.releases[0]; if (!seen.has(nw.tag) && (!prev.releases[0] || nw.at >= prev.releases[0].at)) log(`${R.name} で ${nw.tag} をリリースしました。`); }
+    if (prev?.runs && r.runs?.length) { const done = a => a.find(x => x.result !== "実行中"), now_ = done(r.runs), was = done(prev.runs); if (now_?.result === "失敗あり" && now_.url !== was?.url) log(`${R.name}の Actions が失敗しました（${now_.name}）。`); }
     for (const p of r.open) { const k = R.key + "#" + p.n; if (!state.knownPRs[k]) { state.knownPRs[k] = "open"; if (prev) log(`${R.name}に PR #${p.n} が出ました（${p.title}）。`); } }
     for (const p of merged.slice(0, 30)) { const k = R.key + "#" + p.number; if (state.knownPRs[k] === "open") log(`${R.name}の PR #${p.number} がマージされました（${p.title}）。`); state.knownPRs[k] = "merged"; }
     persist();
-  } catch (e) { const o = state.repos[R.key] || {}; Object.assign(r, { error: e.message, open: o.open || [], merged: o.merged || [], mergedAll: o.mergedAll || [], head: o.head }); }
+  } catch (e) { const o = prev || {}; Object.assign(r, { error: e.message, open: o.open || [], merged: o.merged || [], mergedAll: o.mergedAll || [], head: o.head, commits: o.commits, runs: o.runs, releases: o.releases, commitsAll: o.commitsAll }); }
   state.repos[R.key] = r;
 }
 
