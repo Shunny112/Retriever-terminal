@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { detect, projectRoot } from "./detect.mjs";
 import { createAgentWatcher, recentWorkDirs } from "./agents.mjs";
 import { createUpdater, readVersion } from "./update.mjs";
+import { createIntegrations } from "./integrations.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2);
@@ -62,7 +63,7 @@ function log(text) { state.events.unshift({ at: now(), text }); state.events = s
 // ブラウザの通知は、タブを開いていて、そのページで許可したときにしか出ない。
 // Mac ではサーバーが自分で通知センターに出す（タブを閉じていても届く）。どれを出すかは prefs.json の notify で決める。
 const BOOT = Date.now(), noteSeen = new Map(), focused = new Map();
-const eventKind = t => /応答|Access|の版が変わりました/.test(t) ? "sites" : /PR #|が進みました|をリリースしました|Actions が失敗/.test(t) ? "github" : /コミット|作業ブランチ/.test(t) ? "local" : "";
+const eventKind = t => /^連携:/.test(t) ? "" : /応答|Access|の版が変わりました/.test(t) ? "sites" : /PR #|が進みました|をリリースしました|Actions が失敗/.test(t) ? "github" : /コミット|作業ブランチ/.test(t) ? "local" : "";
 function macNotify(kind, title, body, key) {
   if (process.platform !== "darwin" || !kind) return false;
   const test = kind === "test";
@@ -437,7 +438,7 @@ const clients = new Set();
 // 状態は、まとまり（sites・repos・local・events・checked・activity・siteDefs・repoDefs）ごとに、その画面へ前に送ったものと比べ、
 // 変わったまとまりだけを「patch」で送る（つないだ直後は全部を「state」で送る）。
 // patch を知らない古い画面（/events?p=1 を付けずにつないだもの）には、どこかが変わったら今まで通り全部を「state」で送る。
-const STATE_KEYS = ["sites", "repos", "local", "events", "checked", "activity", "siteDefs", "repoDefs"];
+const STATE_KEYS = ["sites", "repos", "local", "events", "checked", "activity", "siteDefs", "repoDefs", "tools"];
 function sendState() {
   if (!clients.size) return;
   const st = publicState(), part = {}; for (const k of STATE_KEYS) part[k] = JSON.stringify(st[k]);
@@ -454,8 +455,12 @@ const send = (type, data) => { if (type === "state") return sendState(); const m
 const PUSH_GAP = 150; let pushTimer = null, lastPush = 0;
 const pushSoon = () => { if (pushTimer) return; pushTimer = setTimeout(() => { pushTimer = null; lastPush = Date.now(); sendState(); }, Math.max(0, lastPush + PUSH_GAP - Date.now())); };
 const publicState = () => ({ sites: state.sites, repos: state.repos, local: state.local, events: state.events.slice(0, 30), checked: state.checked, activity: activityView(),
+  tools: integ.view(),
   siteDefs: SITES.map(({ key, name, url, expectAccess }) => ({ key, name, url, expectAccess })),
   repoDefs: REPOS.map(({ key, name, repo, branch, path: p }) => ({ key, name, repo, branch, local: !!p })) });
+
+// ---- 連携（Claude Code・Codex・Cloudflare 以外の道具やサービス）----
+const integ = createIntegrations({ ROOT, cfg, log, onChange: () => pushSoon() });
 
 const GH_REPOS = REPOS.filter(r => r.repo), LOCAL_REPOS = REPOS.filter(r => r.path);
 // 同じ確かめを重ねて走らせない。走っている間に頼まれたら、終わってからもう1回だけ走らせる（返す約束はその分も含めて終わったとき）
@@ -485,6 +490,7 @@ function kickRepos() {
   if (!GH_REPOS.length || reposTimer) return;
   reposTimer = setTimeout(() => { reposTimer = null; loopRepos(); }, Math.max(300, lastRepos + 5000 - Date.now()));
 }
+integ.start();
 loopSites(); loopRepos(); loopLocal(); pollAgents();
 for (const R of LOCAL_REPOS) watchGitDir(R);
 setInterval(pollAgents, agents && agents.startWatch(onAgents) ? 20000 : 3000);
@@ -894,7 +900,7 @@ const server = http.createServer(async (req, res) => {
     return sendBody(req, res, 200, { "content-type": "application/json", "cache-control": "no-store" }, JSON.stringify(series(R)));
   }
   if (u.pathname === "/state") return sendBody(req, res, 200, { "content-type": "application/json", "cache-control": "no-store" }, JSON.stringify(publicState()));
-  if (u.pathname === "/refresh" && req.method === "POST") { if (!sameSite({ headers: { ...req.headers, "x-memo": "1" } })) { res.writeHead(403); return res.end(); } await Promise.race([Promise.all([loopSites(), loopRepos(), loopLocal()]), new Promise(r => setTimeout(r, 15000))]); res.writeHead(204); return res.end(); }
+  if (u.pathname === "/refresh" && req.method === "POST") { if (!sameSite({ headers: { ...req.headers, "x-memo": "1" } })) { res.writeHead(403); return res.end(); } await Promise.race([Promise.all([loopSites(), loopRepos(), loopLocal(), integ.refresh()]), new Promise(r => setTimeout(r, 15000))]); res.writeHead(204); return res.end(); }
   if (u.pathname === "/events") {
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
     res.write(`event: build\ndata: ${JSON.stringify(BUILD)}\n\n`);

@@ -111,6 +111,7 @@ curl -fsSL https://raw.githubusercontent.com/Shunny112/chacking-real-tool/main/a
 | グラフ | 本番の応答時間（1時間〜7日）、1日ごとにマージした PR の数（30日。PR が無いときは、1日ごとのコミットの数） |
 | GitHub | オープンの PR と CI の結果、最近マージしたもの、既定ブランチの最近のコミット・Actions の実行・リリース。PR を使わず直接 push する運用でも状態が分かります |
 | 変化の記録 | コミット、PR、リリース、Actions の失敗、本番の版の変化を時刻つきで残します |
+| 連携 | Claude Code・Codex・Cloudflare 以外の道具やサービス（GitHub・Vercel・Netlify・Supabase・Fly.io・npm・Docker の障害情報、docker のコンテナ、自分の API、手元のポート、Aider などの動き）。AI を使わず、読み取りだけで集めます |
 | 資料 | docs/ などの .md と .html を、カテゴリ（要件、設計、意思決定の記録など）に分けて一覧にします。検索でき、番号の古い版は隠せます。ファイルを直すと、すぐに読み直します |
 
 ## 必要なもの
@@ -217,6 +218,26 @@ sh ~/.agents/skills/dev-status-site/scripts/stop.sh
 ブラウザで見ているときは、右上の「ターミナル」ボタンで、そのプロジェクトのフォルダをターミナルのアプリ（ターミナル・iTerm・Ghostty・Warp・Rex のうち入っているもの）で開きます。▾ で使うアプリを選べます。Mac 以外では、そのフォルダに移る `cd` のコマンドをコピーします。
 
 設定を直したいときは、`.dev-status/config.json` を書き換えて、止めてから起動し直します。書き方は SKILL.md の「設定」にあります。
+
+## 連携（いろいろな道具を1画面に）
+
+左の「連携」に、ほかの道具やサービスの状況を集めます。AI のトークンは使いません。プロジェクトのファイル（`vercel.json`、`wrangler.toml`、`netlify.toml`、`supabase/`、`fly.toml`、`Dockerfile`、`package-lock.json`、`.aider*` など）を見て、使っていそうなものを**自動で**出します（「自動」の印）。止めたいときは設定に `"integrations": false`（自動も止める）か `"autoIntegrations": false`（自動だけ止める）と書きます。
+
+足したいものは `.dev-status/config.json` の `"integrations"` に書きます。種類は5つです。
+
+| type | 見るもの | 書き方の例 |
+|---|---|---|
+| `statuspage` | Atlassian Statuspage 形式の公開の障害情報 | `{"type":"statuspage","preset":"vercel"}`（preset: github・cloudflare・vercel・netlify・npm・supabase・fly・docker。ほかは `"url":"https://status.example.com"`） |
+| `http` | 任意の HTTPS の API（JSON の中の値を取り出せる） | `{"type":"http","name":"自社API","url":"https://api.example.com/health","tokenEnv":"DEV_STATUS_MY_API","okWhen":{"path":"status","equals":"ok"},"rows":[{"label":"版","path":"version"}],"summaryPath":"version"}` |
+| `command` | 手元のコマンド（読み取り専用の許可リストだけ） | `{"type":"command","name":"コンテナ","cmd":["docker","ps","--format","{{.Names}}  {{.Status}}"],"parse":"count"}` |
+| `port` | 手元のポートが待ち受けているか | `{"type":"port","name":"開発サーバー","port":3000}` |
+| `activity` | ファイル・フォルダの最後の更新（記録を残す道具が、最近動いたか） | `{"type":"activity","name":"Aider","paths":[".aider.chat.history.md"]}` |
+
+- **秘密の値**: トークンは設定に書かず、環境変数の**名前**だけを `tokenEnv` に書きます。名前は `DEV_STATUS_` で始まるものだけ使えます（設定の書き換えで、ほかの秘密を外に送らせないため。使うときは `export DEV_STATUS_MY_API=…` のように、この名前で用意します）。値は画面にも記録にも出ません。さらに、送ってよい宛先は**自分のパソコンの** `~/.dev-status/trusted-hosts.json` に `{ "DEV_STATUS_MY_API": ["api.example.com"] }` のように書いたものだけです（プロジェクトの設定を書き換えられても、ここに無い宛先にはトークンを送りません）。https の宛先にだけ送り、転送（リダイレクト）は追いません。
+- **コマンドの安全**: `docker ps`、`gh run list`、`vercel ls`、`kubectl get` など、読み取りだけのものに限ります。許可リストに無いコマンドや、読み取りの引数（`--json`、`--format`、`-n` など）以外が付いたもの（`--exec`、名前を足す・消す、ファイルに書く、など）は動かさず、画面に理由を出します。`cwd` と `paths` はプロジェクトの中だけです。実行ファイルは、PATH のうちプロジェクトの外にあるものだけから探します。許可リストは `scripts/integrations.mjs` の `READ_ONLY` にあります。
+- **間隔**: 初めは60秒ごと。`"intervals": {"tools": 120}` で全体を、各項目の `"interval": 300`（秒）で個別に変えられます。
+- **知らせ**: 状態が変わると「変化の記録」に残ります（Mac の通知は出しません）。
+- 入っていないコマンド（自動で拾った docker など）は、画面に出しません。
 
 ## 新しい版にする
 
