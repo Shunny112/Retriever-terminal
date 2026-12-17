@@ -2,7 +2,7 @@
 // 使い方: node server.mjs --project <プロジェクトのフォルダ> [--port 8160]
 // - 設定は <プロジェクト>/.dev-status/config.json。無ければ detect.mjs で中身を見て作る。
 // - メモ・記録もすべて <プロジェクト>/.dev-status/ に置く（.git/info/exclude に足すので commit されない）。
-// - 手元の git を10秒ごと、本番のサイトを30秒ごと、GitHub の PR と既定ブランチを60秒ごとに、読み取りだけで確かめる。
+// - 手元の git は保存・commit のたびにすぐ（予備に10秒ごと）、本番のサイトを30秒ごと、GitHub の PR と既定ブランチを60秒ごとに、読み取りだけで確かめる。
 // - 資料のフォルダ（.md / .html）を直すと、開いている画面がすぐに読み直す。
 // - このパソコンの中からだけ開ける（127.0.0.1 で待ち受け）。依存パッケージはなく、AI のトークンも使わない。
 import "./english.js";
@@ -232,14 +232,14 @@ const stLabel = xy => xy === "??" ? "新しいファイル" : /D/.test(xy) ? "�
 async function checkLocal(R) {
   const r = { error: "" };
   try {
-    const st = await run("git", ["-C", R.path, "-c", "core.quotePath=false", "status", "--porcelain=v1", "-b"], { timeout: 10000 });
+    const st = await run("git", ["--no-optional-locks", "-C", R.path, "-c", "core.quotePath=false", "status", "--porcelain=v1", "-b"], { timeout: 10000 });
     const lines = st.split("\n").filter(Boolean); const head = lines.shift() || "";
     const m = head.match(/^## (?:No commits yet on )?([^.\s]+)(?:\.\.\.(\S+))?(?: \[(.+)\])?/);
     r.branch = m ? m[1] : "（不明）"; r.upstream = m?.[2] || "";
     r.ahead = +(m?.[3]?.match(/ahead (\d+)/)?.[1] || 0); r.behind = +(m?.[3]?.match(/behind (\d+)/)?.[1] || 0);
     r.changed = lines.length; r.untracked = lines.filter(l => l.startsWith("??")).length;
     // 変更中のファイルごとの行数（+/−）と、最後に保存した時刻
-    const ns = await run("git", ["-C", R.path, "-c", "core.quotePath=false", "diff", "--numstat", "--no-renames", "HEAD"], { timeout: 10000 }).catch(() => "");
+    const ns = await run("git", ["--no-optional-locks", "-C", R.path, "-c", "core.quotePath=false", "diff", "--numstat", "--no-renames", "HEAD"], { timeout: 10000 }).catch(() => "");
     const num = {}; for (const l of ns.split("\n").filter(Boolean)) { const [a, d, ...p] = l.split("\t"); num[p.join("\t")] = [a === "-" ? null : +a, d === "-" ? null : +d]; }
     r.files = lines.map(l => {
       const xy = l.slice(0, 2), p = unq(l.slice(3).split(" -> ").pop()); let mt = 0;
@@ -248,9 +248,10 @@ async function checkLocal(R) {
     }).sort((a, b) => (a.at < b.at ? 1 : -1));
     r.added = r.files.reduce((s, f) => s + (f.add || 0), 0); r.deleted = r.files.reduce((s, f) => s + (f.del || 0), 0);
     r.files = r.files.slice(0, 25);
-    const lg = await run("git", ["-C", R.path, "log", "-8", "--format=%h%x09%cI%x09%s"], { timeout: 10000 }).catch(() => "");
+    const lg = await run("git", ["--no-optional-locks", "-C", R.path, "log", "-8", "--format=%h%x09%cI%x09%s"], { timeout: 10000 }).catch(() => "");
     r.commits = lg.split("\n").filter(Boolean).map(l => { const [sha, at, ...s] = l.split("\t"); return { sha, at, msg: s.join("\t") }; });
     const prev = state.local[R.key];
+    if (prev && !prev.error && r.upstream && prev.upstream === r.upstream && r.ahead < prev.ahead) kickRepos(); // push した
     if (prev && !prev.error) {
       if (prev.branch !== r.branch) log(`${R.name}の作業ブランチが ${prev.branch} から ${r.branch} に変わりました。`);
       else if (r.commits[0] && prev.commits?.[0]?.sha !== r.commits[0].sha) log(`${R.name}で新しいコミットができました（${r.commits[0].sha}: ${r.commits[0].msg}）。`);
@@ -310,7 +311,8 @@ async function flushTouches() {
 function onFile(rel) {
   if (!rel || skipPath(rel)) return;
   pending.add(rel.split(path.sep).join("/"));
-  clearTimeout(pendTimer); pendTimer = setTimeout(flushTouches, 400);
+  // 最初の保存から 120ms の間に来たものをまとめる（書き続けられても待たされ続けないよう、延ばさない）
+  if (!pendTimer) pendTimer = setTimeout(() => { pendTimer = null; flushTouches(); }, 120);
 }
 // 最上位のフォルダごとに見張る（node_modules などは最初から見張らない）
 const watchers = new Map();
@@ -329,8 +331,25 @@ if (ACT.files) {
     for (const e of fs.readdirSync(ROOT, { withFileTypes: true })) if (e.isDirectory()) watchTop(e.name);
   } catch (e) { console.error("ファイルの見張りを始められませんでした: " + e.message); }
 }
-// 保存があったら、手元の git をすぐ確かめ直す（1.5秒まとめる）
-let kickTimer = null; const kickLocal = () => { clearTimeout(kickTimer); kickTimer = setTimeout(loopLocal, 1500); };
+// 保存・commit・ブランチの切り替えがあったら、手元の git をすぐ確かめ直す（200ms まとめる。走っている間に来た分は、終わってからもう1回だけ）
+let kickTimer = null; const kickLocal = () => { if (!kickTimer) kickTimer = setTimeout(() => { kickTimer = null; loopLocal(); }, 200); };
+// 手元の .git を見張る。commit・checkout・push（リモートの印が動く）・add は作業ファイルを変えないことがあるので、
+// HEAD・index・refs の変化でも確かめ直す。objects や logs の中の変化は見ない。
+function watchGitDir(R) {
+  execFile("git", ["-C", R.path, "rev-parse", "--absolute-git-dir", "--git-common-dir"], { timeout: 10000 }, (e, out) => {
+    if (e) return;
+    const [gd, cdRaw] = String(out).trim().split("\n"), cd = path.resolve(R.path, cdRaw || gd);
+    const hit = (name, f) => {
+      f = String(f || "").split(path.sep).join("/");
+      if (!f || f.endsWith(".lock")) return;
+      if (name === "refs") { kickLocal(); if (f.startsWith("remotes/")) kickRepos("remote"); return; }
+      if (/^(HEAD|index|packed-refs|ORIG_HEAD|MERGE_HEAD)$/.test(f)) { kickLocal(); if (f === "packed-refs") kickRepos("remote"); }
+    };
+    const w = (dir, name, recursive) => { try { const x = fs.watch(dir, { recursive }, (ev, f) => hit(name, f)); x.on("error", () => x.close()); } catch {} };
+    w(cd, "top", false); w(path.join(cd, "refs"), "refs", true);
+    if (gd && gd !== cd) w(gd, "top", false);
+  });
+}
 
 const agents = ACT.agents ? createAgentWatcher(ROOT) : null;
 function pollAgents() {
@@ -366,21 +385,38 @@ const clients = new Set();
 // 前に送ったのと同じ状態は送らない（画面が同じものを何度も描き直さないように）。つないだばかりの画面には /events で別に送る。
 let lastStateMsg = "";
 const send = (type, data) => { const msg = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`; if (type === "state") { if (msg === lastStateMsg) return; lastStateMsg = msg; } for (const c of clients) c.write(msg); };
-// 細かい変化（保存や AI の操作）は1秒にまとめて送る
-let pushTimer = null; const pushSoon = () => { if (!pushTimer) pushTimer = setTimeout(() => { pushTimer = null; send("state", publicState()); }, 1000); };
+// 変化はすぐ送る。続けて起きたときは 150ms に1回にまとめる（最初の1回はすぐ、続きは間をあけて最後の状態を1回）
+const PUSH_GAP = 150; let pushTimer = null, lastPush = 0;
+const pushSoon = () => { if (pushTimer) return; pushTimer = setTimeout(() => { pushTimer = null; lastPush = Date.now(); send("state", publicState()); }, Math.max(0, lastPush + PUSH_GAP - Date.now())); };
 const publicState = () => ({ sites: state.sites, repos: state.repos, local: state.local, events: state.events.slice(0, 30), checked: state.checked, activity: activityView(),
   siteDefs: SITES.map(({ key, name, url, expectAccess }) => ({ key, name, url, expectAccess })),
   repoDefs: REPOS.map(({ key, name, repo, branch, path: p }) => ({ key, name, repo, branch, local: !!p })) });
 
 const GH_REPOS = REPOS.filter(r => r.repo), LOCAL_REPOS = REPOS.filter(r => r.path);
-async function loopSites() { if (!SITES.length) return; await Promise.all(SITES.map(checkSite)); state.checked.sites = now(); send("state", publicState()); }
-async function loopRepos() { if (!GH_REPOS.length) return; await Promise.all(GH_REPOS.map(checkRepo)); state.checked.repos = now(); send("state", publicState()); }
-async function loopLocal() {
+// 同じ確かめを重ねて走らせない。走っている間に頼まれたら、終わってからもう1回だけ走らせる（返す約束はその分も含めて終わったとき）
+function single(fn) {
+  let busy = null, again = false;
+  return () => {
+    if (busy) { again = true; return busy; }
+    busy = (async () => { do { again = false; try { await fn(); } catch (e) { console.error(e.message); } } while (again); })().finally(() => { busy = null; });
+    return busy;
+  };
+}
+const loopSites = single(async () => { if (!SITES.length) return; await Promise.all(SITES.map(checkSite)); state.checked.sites = now(); pushSoon(); });
+const loopRepos = single(async () => { if (!GH_REPOS.length) return; lastRepos = Date.now(); await Promise.all(GH_REPOS.map(checkRepo)); state.checked.repos = now(); pushSoon(); });
+const loopLocal = single(async () => {
   if (!LOCAL_REPOS.length) return;
   const before = JSON.stringify(state.local); await Promise.all(LOCAL_REPOS.map(checkLocal)); state.checked.local = now();
-  if (JSON.stringify(state.local) !== before) send("state", publicState());
+  if (JSON.stringify(state.local) !== before) pushSoon();
+});
+// push を見つけたら GitHub をすぐ読み直す（続けて見つけても、5秒に1回まで）
+let lastRepos = 0, reposTimer = null;
+function kickRepos() {
+  if (!GH_REPOS.length || reposTimer) return;
+  reposTimer = setTimeout(() => { reposTimer = null; loopRepos(); }, Math.max(300, lastRepos + 5000 - Date.now()));
 }
 loopSites(); loopRepos(); loopLocal(); pollAgents();
+for (const R of LOCAL_REPOS) watchGitDir(R);
 setInterval(pollAgents, 3000);
 setInterval(loopSites, IV.sites * 1000); setInterval(loopRepos, IV.github * 1000); setInterval(loopLocal, IV.local * 1000);
 
@@ -783,7 +819,7 @@ const server = http.createServer(async (req, res) => {
     return sendBody(req, res, 200, { "content-type": "application/json", "cache-control": "no-store" }, JSON.stringify(series(R)));
   }
   if (u.pathname === "/state") return sendBody(req, res, 200, { "content-type": "application/json", "cache-control": "no-store" }, JSON.stringify(publicState()));
-  if (u.pathname === "/refresh" && req.method === "POST") { if (!sameSite({ headers: { ...req.headers, "x-memo": "1" } })) { res.writeHead(403); return res.end(); } loopSites(); loopRepos(); loopLocal(); res.writeHead(204); return res.end(); }
+  if (u.pathname === "/refresh" && req.method === "POST") { if (!sameSite({ headers: { ...req.headers, "x-memo": "1" } })) { res.writeHead(403); return res.end(); } await Promise.race([Promise.all([loopSites(), loopRepos(), loopLocal()]), new Promise(r => setTimeout(r, 15000))]); res.writeHead(204); return res.end(); }
   if (u.pathname === "/events") {
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
     res.write(`event: build\ndata: ${JSON.stringify(BUILD)}\n\n`);
