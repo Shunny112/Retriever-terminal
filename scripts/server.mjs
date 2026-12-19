@@ -648,7 +648,8 @@ function md2html(src, title) {
     h += `<p>${b.map(inline).join("<br>")}</p>`;
   }
   return `<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>${escH(title)}</title><style>
-body{margin:0;padding:24px 28px;font-family:"Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif;font-size:14px;line-height:1.75;color:#1b1b1b;max-width:960px}
+body{margin:0;padding:24px 28px;font-family:"Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif;font-size:14px;line-height:1.75;color:#1b1b1b}
+p,ul,ol,blockquote,pre{max-width:1100px}
 h1{font-size:21px;border-bottom:1px solid #1b1b1b;padding-bottom:4px}h2{font-size:17px;border-bottom:1px solid #d4d4d0;padding-bottom:3px;margin-top:28px}h3{font-size:15px}
 table{border-collapse:collapse;width:100%;font-size:13.5px;margin:8px 0}th,td{text-align:left;vertical-align:top;padding:5px 8px;border-bottom:1px solid #d4d4d0}thead th{background:#f1f1ee;border-top:1.5px solid #1b1b1b;border-bottom:1px solid #1b1b1b}
 code{font-family:Menlo,monospace;font-size:12.5px;background:#f1f1ee;padding:0 3px}pre{background:#f6f6f3;padding:10px 12px;overflow:auto}pre code{background:none;padding:0}

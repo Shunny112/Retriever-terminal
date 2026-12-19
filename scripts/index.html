@@ -122,7 +122,6 @@ body.side-off .topbar { padding-left:18px; }
 .topbar #side-btn { margin-left:-10px; }
 body.side-off #side-btn { color:var(--text); }
 body.side-off .actionbar { left:0; }
-body.side-off .pane { max-width:1480px; }
 
 /* ---- 上の検索の帯と、下の操作の帯 ---- */
 /* いつも出ている帯は、ぼかし（backdrop-filter）を使わない。スクロールのたびに後ろをぼかし直すので重くなるため。代わりにほぼ不透明の色にする */
@@ -310,7 +309,8 @@ body.side-off .pane { max-width:1480px; }
 
 /* ---- 本文 ---- */
 .main { margin-left:var(--side); padding:0 0 calc(var(--bar) + 40px); min-height:100vh; }
-.pane { display:none; max-width:1280px; padding:22px 28px 0; }
+/* 幅は窓に合わせて全部使う（大きな画面で右が空かないように） */
+.pane { display:none; padding:22px 28px 0; }
 .pane.on { display:block; }
 .pane > h2:first-child { font-size:20px; font-weight:600; line-height:1.35; margin:0 0 18px; letter-spacing:.005em; }
 .pane > h2:first-child small { display:none; }
@@ -434,7 +434,9 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
 .tip .t { color:var(--sub); margin-bottom:2px; }
 
 /* 資料 */
-.docs { display:grid; grid-template-columns:290px minmax(0, 1fr); gap:14px; align-items:start; }
+.docs { display:grid; grid-template-columns:clamp(240px, 16vw, 340px) minmax(0, 1fr); gap:14px; align-items:start; }
+/* 資料の面では、資料を画面の高さに合わせた枠の中でスクロールする（ページは動かさない。透けた帯の裏に本文が重ならないように） */
+.main:has(#sec-docs.on) { padding-bottom:calc(var(--bar) + 12px); }
 .docs aside { position:sticky; top:calc(var(--top) + 12px); max-height:calc(100vh - var(--top) - var(--bar) - 24px); overflow:auto; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px 8px; }
 .docs input[type=search] { width:100%; font:inherit; font-size:13px; padding:6px 10px; border:1px solid var(--line2); border-radius:8px; background:var(--bg); color:var(--text); }
 .oldsw { display:flex; align-items:center; gap:6px; font-size:11.5px; color:var(--faint); margin:8px 4px 0; }
@@ -461,7 +463,7 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
 .docact { display:flex; gap:6px; align-items:center; flex:none; }
 #docinfo { font-size:12px; margin:0 0 8px; color:var(--green); }
 #docinfo:empty { display:none; }
-.docview iframe { display:block; width:100%; height:1400px; border:1px solid var(--line2); border-radius:12px; background:#fff; }
+.docview iframe { display:block; width:100%; height:calc(100vh - var(--top) - var(--bar) - 150px); min-height:360px; border:1px solid var(--line2); border-radius:12px; background:#fff; }
 
 /* メモ */
 .memo textarea { display:block; width:100%; min-height:260px; resize:vertical; font:inherit; font-size:14px; line-height:1.75; padding:12px 14px; border:1px solid var(--line2); border-radius:10px; color:var(--text); background:var(--bg); }
@@ -1431,14 +1433,10 @@ function pickDefault() {
 function loadDoc(why) {
   const d = allDocs().find(x => x.f === docCur); if (!d) return;
   const url = docUrl(d);
-  $("#frame").style.height = "400px"; // 前の資料の高さを持ち越さない
   $("#frame").src = url + "?t=" + Date.now();
-  // 資料から高さの知らせが届かないとき（資料の作りによる）は、画面いっぱいの高さにして、枠の中で読めるようにする
-  frameSized = false; clearTimeout(frameTimer);
-  frameTimer = setTimeout(() => { if (!frameSized) $("#frame").style.height = Math.max(600, innerHeight - 140) + "px"; }, 2500);
   $("#doctitle").textContent = d.title; $("#docpath").textContent = d.guide ? "⌘K の「使い方を見る」から、いつでも開けます" : d.pin != null ? `${d.path}・必須の資料・更新 ${fmt(d.at)}` : `${d.f}・${d.cat}・更新 ${fmt(d.at)}`;
   $("#docpin").hidden = !!d.guide;
-  $("#docopen").href = url; $("#docinfo").textContent = why || ""; clearTimeout(infoTimer); if (why) infoTimer = setTimeout(() => { $("#docinfo").textContent = ""; }, 6000);
+  $("#docopen").href = url; $("#docinfo").textContent = why || ""; clearTimeout(infoTimer); if (why) infoTimer = setTimeout(() => { $("#docinfo").textContent = ""; fitFrame(); }, 6000);
   const pinned = d.pin != null || PINS.some(p => p.path === docPathFromRoot(d));
   $("#docpin").textContent = pinned ? "★ 必須から外す" : "☆ 必須にする"; $("#docpin").className = "btn" + (pinned ? " on" : "");
 }
@@ -1458,13 +1456,18 @@ $("#docpin").onclick = async () => {
 };
 $("#docq").addEventListener("input", fillDocs);
 $("#docold").addEventListener("change", fillDocs);
-// 資料は切り離した枠（sandbox）で開くので、中から高さを知らせてもらう（サーバーが資料の末尾に小さなスクリプトを足している）
-let frameSized = false, frameTimer = null, infoTimer = null;
-window.addEventListener("message", e => {
-  if (e.source !== $("#frame").contentWindow || !e.data || typeof e.data.docHeight !== "number") return;
-  frameSized = true;
-  $("#frame").style.height = Math.max(400, Math.min(Math.ceil(e.data.docHeight) + 24, 200000)) + "px";
-});
+// 資料の枠は、画面の下の帯の上までの高さにして、枠の中でスクロールする（窓の大きさを変えたら合わせ直す）
+let infoTimer = null;
+function fitFrame() {
+  const f = $("#frame"); if (!f || !f.offsetParent) return;
+  const bar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--bar")) || 40;
+  const top = f.getBoundingClientRect().top + scrollY;
+  f.style.height = Math.max(360, Math.floor(innerHeight - top - bar - 12)) + "px";
+}
+addEventListener("resize", fitFrame);
+if (window.ResizeObserver) new ResizeObserver(fitFrame).observe(document.querySelector(".dochead"));
+new MutationObserver(fitFrame).observe($("#docinfo"), { childList: true, characterData: true, subtree: true });
+new MutationObserver(() => requestAnimationFrame(fitFrame)).observe($("#sec-docs"), { attributes: true, attributeFilter: ["class"] });
 pickDefault(); fillDocs(); if (allDocs().length) loadDoc();
 
 // 自動更新
