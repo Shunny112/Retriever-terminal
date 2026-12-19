@@ -69,6 +69,8 @@ if (typeof Terminal !== "function") {
   send({ t: "fatal", m: termProblems.join("\n") || "Terminal is not defined" });
   throw new Error("xterm.js を読み込めませんでした");
 }
+// Windows のアプリ（Electron）の中か。preload が window.retrieverPlatform を入れる。Mac のアプリでは入らない
+const WIN = window.retrieverPlatform === "win32";
 const term = new Terminal({
   allowTransparency: true, allowProposedApi: true,
   // 文字は Menlo 12pt、行の高さは文字の 1.05 倍。カーソルは細い縦棒で点滅。色は落ち着いた紫がかった暗い地
@@ -98,9 +100,19 @@ const fitNow = () => { try { fit && fit.fit(); } catch (e) {} };
 addon("unicode11", () => new Unicode11Addon.Unicode11Addon());
 try { if (term.unicode.versions.includes("11")) term.unicode.activeVersion = "11"; } catch (e) {}
 // URL を ⌘ を押しながらクリックすると、いつものブラウザで開く（アプリ側で http/https だけ通す）
-addon("web-links", () => new WebLinksAddon.WebLinksAddon((e, uri) => { if (e.metaKey) send({ t: "link", u: uri }); }));
+// Windows では Ctrl を押しながらクリックする
+addon("web-links", () => new WebLinksAddon.WebLinksAddon((e, uri) => { if (e.metaKey || (WIN && e.ctrlKey)) send({ t: "link", u: uri }); }));
 term.open(document.getElementById("t"));
 fitNow();
+// Windows: Ctrl+C は、選んでいればコピー（選んでいなければシェルに ^C）。Ctrl+V・Ctrl+Shift+V は貼り付け。
+// どちらもブラウザのコピー・貼り付けに任せる（xterm.js が選んだ文字を渡し、貼り付けは下の paste で受ける）
+if (WIN) term.attachCustomKeyEventHandler(e => {
+  if (e.type !== "keydown" || !e.ctrlKey || e.altKey || e.metaKey) return true;
+  const k = e.key.toLowerCase();
+  if (k === "c" && (e.shiftKey || term.hasSelection())) { setTimeout(() => term.clearSelection(), 0); return false; }
+  if (k === "v") return false;
+  return true;
+});
 // 文字は GPU（WebGL2）で描く。WebGL2 が無い・GPU ではなくソフトウェアで描いている・GPU を失ったときは、ふつうの描き方（DOM）にする。
 // 描けない GPU で WebGL を使うと、面が真っ黒・何も出ないことがあるため、使う前に確かめる。
 function gpuOk() {
@@ -193,10 +205,10 @@ window.T = {
   exit(code) {
     if (ended) return; ended = true;
     if (document.documentElement.lang === "en") {
-      term.write(`\r\n\x1b[2m[Shell exited${code ? ` with code ${code}` : ""}. Press ⌘W to close this pane.]\x1b[0m\r\n`);
+      term.write(`\r\n\x1b[2m[Shell exited${code ? ` with code ${code}` : ""}. Press ${WIN ? "Ctrl+Shift+W" : "⌘W"} to close this pane.]\x1b[0m\r\n`);
       return;
     }
-    term.write(`\r\n\x1b[2m[シェルが終わりました${code ? `（終了コード ${code}）` : ""}。⌘W でこの面を閉じます]\x1b[0m\r\n`);
+    term.write(`\r\n\x1b[2m[シェルが終わりました${code ? `（終了コード ${code}）` : ""}。${WIN ? "Ctrl+Shift+W" : "⌘W"} でこの面を閉じます]\x1b[0m\r\n`);
   },
   focus() { term.focus(); },
   // アプリから、貼り付け・ドロップした文字（ファイルの場所など）を入れる。シェルが「貼り付け」として受け取れる形（ブラケットペースト）で送り、改行は足さない
@@ -224,6 +236,7 @@ window.T = {
   // アプリの設定（⌘,）から: 文字の大きさ、Option キーを Meta にするか
   prefs(p) {
     if (p.fontSize && term.options.fontSize !== p.fontSize) term.options.fontSize = p.fontSize;
+    if (p.fontFamily && term.options.fontFamily !== p.fontFamily) term.options.fontFamily = p.fontFamily;
     term.options.macOptionIsMeta = !!p.optionMeta;
     if (p.theme && typeof p.theme === "object") { term.options.theme = { ...term.options.theme, ...p.theme }; syncColors(); }
     fitNow();

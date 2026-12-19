@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Retriever</title>
+<!-- 設定の窓（Ctrl+,）。左に項目の一覧、右に丸い角の箱で設定を並べる。
+     サイトの設定（自動の更新・お知らせ・見た目）は、動いているサーバーの /prefs で読み書きする（サイトの画面と同じ所を変えるので、どちらで変えても合う）。 -->
+<style>
+  :root { color-scheme:dark; --bg:#1d1a26; --side:#17151f; --box:rgba(255,255,255,.05); --line:rgba(255,255,255,.08); --text:#e8e7ec; --sub:#acaab2; --faint:#7e7c84; --accent:#6ea0ff; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font:13px/1.5 "Segoe UI Variable Text", "Segoe UI", "Yu Gothic UI", -apple-system, "Hiragino Sans", sans-serif; }
+  body { display:grid; grid-template-columns:210px 1fr; }
+  nav { background:var(--side); padding:18px 10px; border-right:1px solid var(--line); overflow:auto; }
+  nav button { display:flex; align-items:center; gap:10px; width:100%; text-align:left; padding:7px 10px; margin:1px 0; border:0; border-radius:7px; background:none; color:var(--sub); font:inherit; cursor:default; }
+  nav button:hover { background:rgba(255,255,255,.05); }
+  nav button.on { background:rgba(255,255,255,.1); color:var(--text); }
+  nav i { width:22px; height:22px; border-radius:6px; display:grid; place-items:center; font-style:normal; font-size:12px; color:#fff; flex:none; }
+  main { overflow:auto; padding:26px 32px 40px; }
+  h1 { font-size:20px; font-weight:600; margin:0 0 18px; }
+  h2 { font-size:12px; font-weight:600; color:var(--faint); margin:22px 0 8px 4px; }
+  .group { background:var(--box); border:1px solid var(--line); border-radius:12px; }
+  .row { display:flex; align-items:center; gap:16px; padding:12px 16px; min-height:30px; }
+  .row + .row { border-top:1px solid var(--line); }
+  .row .l { flex:1; min-width:0; }
+  .row .l b { display:block; font-weight:500; }
+  .row .l span { display:block; color:var(--faint); font-size:12px; overflow:hidden; text-overflow:ellipsis; }
+  .note { color:var(--faint); font-size:12px; margin:10px 4px 0; }
+  button.btn { font:inherit; color:var(--text); background:rgba(255,255,255,.1); border:1px solid rgba(255,255,255,.08); border-radius:7px; padding:5px 14px; cursor:default; white-space:nowrap; }
+  button.btn:hover { background:rgba(255,255,255,.16); }
+  button.btn:disabled { opacity:.4; }
+  select { font:inherit; color:var(--text); background:#2a2733; border:1px solid rgba(255,255,255,.12); border-radius:7px; padding:4px 8px; }
+  .sw { position:relative; width:38px; height:22px; flex:none; }
+  .sw input { opacity:0; position:absolute; inset:0; margin:0; }
+  .sw span { position:absolute; inset:0; border-radius:11px; background:rgba(255,255,255,.18); transition:background .15s; pointer-events:none; }
+  .sw span::after { content:""; position:absolute; top:3px; left:3px; width:16px; height:16px; border-radius:50%; background:#fff; transition:transform .15s; }
+  .sw input:checked + span { background:var(--accent); } .sw input:checked + span::after { transform:translateX(16px); }
+  .sw input:disabled + span { opacity:.4; }
+  .seg { display:inline-flex; background:rgba(255,255,255,.07); border-radius:8px; padding:2px; }
+  .seg button { font:inherit; border:0; background:none; color:var(--sub); padding:4px 12px; border-radius:6px; cursor:default; }
+  .seg button.on { background:rgba(255,255,255,.16); color:var(--text); }
+  .seg button:disabled { opacity:.4; }
+  .sw8 { display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
+  .sw8 button { width:22px; height:22px; border-radius:50%; border:2px solid transparent; padding:0; cursor:default; }
+  .sw8 button.on { border-color:#fff; }
+  .sw8 button:disabled { opacity:.4; }
+  .dot { font-size:12px; color:var(--faint); } .dot.on { color:#48c369; }
+  kbd { font:12px "Cascadia Mono", Consolas, Menlo, monospace; background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.1); border-radius:5px; padding:1px 6px; color:var(--text); white-space:nowrap; }
+  a { color:var(--accent); }
+</style></head>
+<body>
+<nav id="nav"></nav>
+<main id="main"></main>
+<script>
+let S = null, section = new URLSearchParams(location.search).get("section") || "general";
+const en = () => S && S.lang === "en";
+const L = (ja, e) => en() ? e : ja;
+const el = (tag, props = {}, ...kids) => { const n = document.createElement(tag); for (const k in props) { if (k === "on") for (const ev in props.on) n.addEventListener(ev, props.on[ev]); else if (k in n) n[k] = props[k]; else n.setAttribute(k, props[k]); } n.append(...kids.filter(k => k != null)); return n; };
+const SECTIONS = () => [
+  ["general", L("一般", "General"), "⚙", "#8a8c98"], ["projects", L("プロジェクト", "Projects"), "▣", "#3d8bf0"],
+  ["look", L("見た目", "Appearance"), "◐", "#b07de0"], ["terminal", L("ターミナル", "Terminal"), ">_", "#2b2f38"],
+  ["keys", L("ショートカット", "Shortcuts"), "⌨", "#6d7080"], ["notify", L("お知らせ", "Notifications"), "●", "#e8484f"], ["help", L("ヘルプ", "Help"), "?", "#159a80"],
+];
+const row = (title, sub, ctl) => el("div", { className: "row" }, el("div", { className: "l" }, el("b", { textContent: title }), sub ? el("span", { textContent: sub }) : null), ctl || null);
+const group = (...rows) => el("div", { className: "group" }, ...rows);
+const h2 = t => el("h2", { textContent: t });
+const note = t => el("p", { className: "note", textContent: t });
+const btn = (t, f, dis) => el("button", { className: "btn", type: "button", textContent: t, disabled: !!dis, on: { click: f } });
+const sw = (on, f, dis) => { const i = el("input", { type: "checkbox", checked: !!on, disabled: !!dis, on: { change: () => f(i.checked) } }); return el("label", { className: "sw" }, i, el("span")); };
+const seg = (opts, curv, f, dis) => { const box = el("div", { className: "seg" }); for (const [v, t] of opts) box.append(el("button", { type: "button", textContent: t, className: v === curv ? "on" : "", disabled: !!dis, on: { click: () => { box.querySelectorAll("button").forEach(b => b.classList.remove("on")); box.children[opts.findIndex(o => o[0] === v)].classList.add("on"); f(v); } } })); return box; };
+const select = (opts, curv, f) => { const s = el("select", { on: { change: () => f(s.value) } }); for (const [v, t] of opts) s.append(el("option", { value: v, textContent: t, selected: v === curv })); return s; };
+
+function nav() {
+  const n = document.getElementById("nav"); n.textContent = "";
+  for (const [k, t, ic, c] of SECTIONS()) n.append(el("button", { type: "button", className: k === section ? "on" : "", on: { click: () => show(k) } }, el("i", { textContent: ic, style: `background:${c}` }), t));
+}
+function show(k) { section = k; nav(); draw(); }
+
+function draw() {
+  const m = document.getElementById("main"); m.textContent = "";
+  const sec = SECTIONS().find(s => s[0] === section) || SECTIONS()[0];
+  m.append(el("h1", { textContent: sec[1] }));
+  const P = S.prefs || {};
+  if (section === "general") {
+    m.append(group(
+      row(L("言語", "Language"), L("アプリとサイトの言葉", "Language of the app and dashboards"), seg([["ja", "日本語"], ["en", "English"]], S.lang, v => api.set("language", v).then(refresh))),
+    ));
+    m.append(h2(L("版と更新", "Version and updates")));
+    const up = S.update || {};
+    const st = el("span", { className: "dot", textContent: up.latest ? L(`最新の版: ${up.latest}`, `Latest: ${up.latest}`) : "" });
+    m.append(group(
+      row(L("この版", "This version"), "Retriever " + S.version),
+      row(L("自動で新しくする", "Update automatically"), L("起動して1分後と6時間ごとに確かめ、新しい版があれば裏で入れて、開き直すかを聞きます", "Checks 1 minute after launch and every 6 hours, installs in the background and asks you to relaunch"), sw(P.autoUpdate !== false, v => api.set("autoUpdate", v), !S.canSite)),
+      row(L("いま確かめる", "Check now"), null, el("div", { style: "display:flex;gap:12px;align-items:center" }, st, btn(L("確かめる", "Check"), () => { st.textContent = L("確かめています…", "Checking…"); api.run("checkUpdate").then(() => api.run("checkApp")).then(refresh); }))),
+    ));
+    if (!S.canSite) m.append(note(L("動いているサーバーがないので、自動の更新は切り替えられません。プロジェクトのサイトを開いてから変えてください。", "No server is running, so automatic updates cannot be changed. Open a project dashboard first.")));
+  }
+  if (section === "projects") {
+    const n = S.projects.filter(p => p.running).length;
+    m.append(note(n ? L(`${S.projects.length} 件のうち ${n} 件のサーバーが動いています。止まっているものは、開くとその場で起動します。`, `${n} of ${S.projects.length} servers are running. Stopped ones start when you open them.`) : L("一度起動したプロジェクトの一覧です。開くとその場で起動します。", "Projects you have started before. Opening one starts it.")));
+    m.append(el("div", { style: "height:10px" }));
+    if (!S.projects.length) m.append(group(row(L("まだプロジェクトがありません", "No projects yet"), L("下の「フォルダを選んで開く」から足してください", "Add one with “Open a Folder” below"))));
+    else m.append(group(...S.projects.map(p => row(p.title, p.short, el("div", { style: "display:flex;gap:14px;align-items:center" },
+      el("span", { className: "dot" + (p.running ? " on" : ""), textContent: p.running ? L("● 動いている", "● Running") : L("○ 止まっている", "○ Stopped") }),
+      btn(L("開く", "Open"), () => api.run("openProject", p.root).then(() => window.close())))))));
+    m.append(h2(L("追加", "Add")));
+    m.append(group(row(L("フォルダを選んで開く", "Open a Folder"), L("git を使っていないフォルダも開けます", "Folders without git work too"), btn(L("選ぶ…", "Choose…"), () => api.run("openFolder").then(() => window.close())))));
+  }
+  if (section === "look") {
+    const can = S.canSite;
+    const accents = [["", L("標準", "Default"), "#6ea0ff"], ["#ef4f4f", "", "#ef4f4f"], ["#f07a2a", "", "#f07a2a"], ["#d9a01c", "", "#d9a01c"], ["#28a35a", "", "#28a35a"], ["#2f7ae5", "", "#2f7ae5"], ["#5b5bd6", "", "#5b5bd6"], ["#8b5cf6", "", "#8b5cf6"], ["#e0559b", "", "#e0559b"], ["#6b6b73", "", "#6b6b73"]];
+    const bgs = [["", L("標準", "Default"), "#3a3f4c"], ["paper", L("紙", "Paper"), "#d9a441"], ["sky", L("空", "Sky"), "#3b82f6"], ["leaf", L("若葉", "Leaf"), "#2fa36b"], ["fuji", L("藤", "Wisteria"), "#8b5cf6"], ["sakura", L("桜", "Cherry"), "#e0559b"]];
+    const swatches = (list, curv, key) => { const box = el("div", { className: "sw8" }); for (const [v, t, c] of list) box.append(el("button", { type: "button", title: t || v, className: v === (curv || "").toLowerCase() ? "on" : "", disabled: !can, style: `background:${c}`, on: { click: e => { box.querySelectorAll("button").forEach(b => b.classList.remove("on")); e.currentTarget.classList.add("on"); api.set(key, v); } } })); return box; };
+    m.append(h2(L("サイト", "Dashboard")));
+    m.append(group(
+      row(L("色", "Accent color"), L("選んでいる所や印の色", "Selections and indicators"), swatches(accents, P.accent, "accent")),
+      row(L("背景", "Background"), L("画面の地の色", "Page color"), swatches(bgs, P.bg, "bg")),
+      row(L("文字の種類", "Typeface"), L("サイトの文字", "Typeface of the dashboard"), can ? select([["", L("標準", "Default")], ["mono", L("等幅", "Monospace")], ["sans", L("ゴシック", "Sans-serif")], ["maru", L("丸ゴシック", "Rounded")], ["mincho", L("明朝", "Serif")]], P.font || "", v => api.set("font", v)) : null),
+      row(L("文字の大きさ", "Text size"), L("サイトの文字と画面の大きさ", "Size of the dashboard text and layout"), seg([["s", L("小", "Small")], ["", L("標準", "Default")], ["l", L("大", "Large")], ["xl", L("特大", "Extra large")]], P.size || "", v => api.set("size", v), !can)),
+    ));
+    m.append(note(L("すべてのプロジェクトで共通です。開いているサイトにも、すぐに当たります。", "Shared by all projects. Open dashboards update right away.")));
+    if (!can) m.append(note(L("動いているサーバーがないので、変えられません。プロジェクトのサイトを開いてから選んでください。", "No server is running. Open a project dashboard first.")));
+  }
+  if (section === "terminal") {
+    m.append(group(
+      row(L("シェル", "Shell"), L("新しく開くターミナルから使います", "Used by newly opened terminals"), select(S.shells.map(s => [s.id, s.name]), S.shell || S.shells[0]?.id, v => api.set("shell", v))),
+      row(L("文字の大きさ", "Font size"), null, select(S.fontSizes.map(n => [String(n), n + " pt"]), String(S.termFontSize), v => api.set("termFontSize", Number(v)))),
+    ));
+    m.append(note(L("ファイルや画像をターミナルに重ねるか、Ctrl+V で貼ると、その場所が入ります（画像は一時フォルダに PNG で保存します）。", "Drop files or images onto a terminal, or paste with Ctrl+V, to type their paths (images are saved as PNG in a temporary folder).")));
+  }
+  if (section === "keys") {
+    const K = S.platform === "darwin" ? "Cmd" : "Ctrl";
+    const keys = [
+      [L("新しいタブ", "New tab"), `${K}+Shift+T`], [L("右に分ける", "Split right"), `${K}+Shift+D`], [L("下に分ける", "Split down"), `${K}+Shift+E`],
+      [L("ターミナルを右に開く", "Terminal on the right"), `${K}+Shift+J`], [L("面を閉じる", "Close pane"), `${K}+Shift+W`], [L("面を広げる・戻す", "Maximize pane"), `${K}+Shift+Enter`],
+      [L("面を移る", "Move between panes"), "Alt+←↑↓→"], [L("タブを移る", "Next / previous tab"), "Ctrl+Tab / Ctrl+Shift+Tab"], [L("タブ 1〜9", "Tab 1–9"), `${K}+Alt+1〜9`],
+      [L("プロジェクトを選ぶ", "Choose project"), `${K}+Shift+P`], [L("フォルダを選んで開く", "Open folder"), `${K}+Shift+O`], [L("左の一覧をしまう・出す", "Toggle sidebar"), `${K}+Shift+B`],
+      [L("探す（ターミナルでは表示を消す）", "Search (clears a terminal)"), `${K}+Shift+K`], [L("ターミナルの中を探す", "Find in terminal"), `${K}+Shift+F`], [L("読み直す", "Reload"), `${K}+Shift+R`],
+      [L("ターミナルでコピー・貼り付け", "Copy / paste in a terminal"), "Ctrl+C（" + L("選んでいるとき", "with a selection") + "）/ Ctrl+V"], [L("設定", "Settings"), `${K}+,`], [L("使い方", "Guide"), "F1"],
+    ];
+    m.append(group(...keys.map(([t, k]) => row(t, null, el("kbd", { textContent: k })))));
+    m.append(note(L("サイトの面では、Shift なし（Ctrl+T・Ctrl+W・Ctrl+J など）でも同じ操作になります。ターミナルの面では Ctrl+C・Ctrl+D などをシェルに渡すので、Shift を付けてください。", "In dashboard panes the same keys also work without Shift (Ctrl+T, Ctrl+W, Ctrl+J…). Terminals pass Ctrl+C, Ctrl+D and so on to the shell, so add Shift there.")));
+  }
+  if (section === "notify") {
+    const n = P.notify || {}, can = S.canSite;
+    const subs = [["sites", L("本番", "Production"), L("応答が止まった・戻った、版が変わった", "Down, back up, version changed")], ["github", "GitHub", L("PR・リリース・Actions の失敗", "PRs, releases, failed Actions")], ["local", L("手元", "Local"), L("コミット・ブランチ", "Commits and branches")]];
+    m.append(group(
+      row(L("お知らせを出す", "Show notifications"), L("Windows の通知に出します。サイトを見ているときは出しません", "Shown as Windows notifications, except while you are looking at the dashboard"), sw(n.on, v => api.set("notify", { on: v }).then(refresh), !can)),
+      ...subs.map(([k, t, s]) => row(t, s, sw(n[k] !== undefined ? n[k] : k !== "docs", v => api.set("notify", { [k]: v }), !can || !n.on))),
+      row(L("試しに1件出す", "Send a test notification"), L("出ないときは、Windows の設定 → システム → 通知 で「Retriever」をオンにしてください", "If nothing appears, turn on Retriever in Windows Settings → System → Notifications"), btn(L("出す", "Send"), () => api.run("notifyTest"), !can)),
+    ));
+    if (!can) m.append(note(L("動いているサーバーがないので、変えられません。プロジェクトのサイトを開いてから選んでください。", "No server is running. Open a project dashboard first.")));
+  }
+  if (section === "help") {
+    m.append(group(
+      row(L("Retriever の使い方", "Retriever Guide"), L("サイトの面で開きます（F1）", "Opens in a dashboard pane (F1)"), btn(L("開く", "Open"), () => api.run("guide").then(() => window.close()))),
+      row(L("うまく動かないとき", "Troubleshooting"), L("ターミナルの記録は ~/.dev-status/terminal.log、サイトの記録は各プロジェクトの .dev-status/server.log にあります", "Terminal log: ~/.dev-status/terminal.log. Dashboard log: .dev-status/server.log in each project")),
+      row("GitHub", "Shunny112/Retriever-terminal", el("a", { href: "https://github.com/Shunny112/Retriever-terminal/issues", textContent: L("問題を知らせる", "Report a problem"), target: "_blank" })),
+    ));
+  }
+}
+function refresh() { return api.get().then(s => { if (!s) return; S = s; document.documentElement.lang = S.lang; document.title = L("設定", "Settings"); nav(); draw(); }); }
+api.on("settings:show", k => show(k || "general"));
+api.on("settings:changed", refresh);
+refresh();
+</script>
+</body></html>

@@ -73,7 +73,7 @@ function log(text) { state.events.unshift({ at: now(), text }); state.events = s
 const BOOT = Date.now(), noteSeen = new Map(), focused = new Map();
 const eventKind = t => /^連携:/.test(t) ? "" : /応答|Access|の版が変わりました/.test(t) ? "sites" : /PR #|が進みました|をリリースしました|Actions が失敗/.test(t) ? "github" : /コミット|作業ブランチ/.test(t) ? "local" : "";
 function macNotify(kind, title, body, key) {
-  if (process.platform !== "darwin" || !kind) return false;
+  if (!kind || !(process.platform === "darwin" || (process.platform === "win32" && retrieverBin()))) return false;
   const test = kind === "test";
   if (!test) {
     if (Date.now() - BOOT < 20000) return false; // 起動した直後の、最初の確かめ直しでは出さない
@@ -99,11 +99,12 @@ function macNotify(kind, title, body, key) {
     execFile(bin, ["--notify", t, b], { timeout: 12000 }, e => {
       if (!e || e.code === 2) return;
       appNoteFailAt = Date.now();
-      console.error("アプリから通知を出せませんでした。しばらく osascript で出します: " + String(e.stderr || e.message).trim().split("\n").pop()); osaNotify(t, b);
+      console.error("アプリから通知を出せませんでした。しばらく別の方法で出します: " + String(e.stderr || e.message).trim().split("\n").pop());
+      if (process.platform === "darwin") osaNotify(t, b);
     });
     return true;
   }
-  osaNotify(t, b);
+  if (process.platform === "darwin") osaNotify(t, b);
   return true;
 }
 // アプリの場所を探す。動かしているスキルがアプリの中に入っていれば、そのアプリ。
@@ -111,6 +112,12 @@ function macNotify(kind, title, body, key) {
 // 通知を出さずに、アプリがもう1つ普通に起動してしまうため。スキルとアプリは別々に更新されるので、毎回確かめる（Info.plist を読むだけ）。
 let appNoteFailAt = 0;
 function retrieverBin() {
+  // Windows: アプリ（Retriever.exe）が起動するたびに ~/.dev-status/app.json に自分の場所を書く。そのアプリが --notify で通知を出す
+  if (process.platform === "win32") {
+    try { const a = JSON.parse(fs.readFileSync(path.join(REG_DIR, "app.json"), "utf8")); if (a.notify && a.exe && fs.existsSync(a.exe)) return a.exe; } catch {}
+    return "";
+  }
+  if (process.platform !== "darwin") return "";
   const inside = SKILL_DIR.match(/^(.*?\.app)\/Contents\/Resources\/skill$/);
   const dirs = [inside && inside[1], "/Applications/Retriever.app", path.join(os.homedir(), "Applications", "Retriever.app")].filter(Boolean);
   for (const d of dirs) {
@@ -871,7 +878,7 @@ function sendBody(req, res, code, headers, body) {
   }
   res.writeHead(code, headers); return res.end(buf);
 }
-const pageConfig = () => JSON.stringify({ build: BUILD, version: readVersion(SKILL_DIR), macNotify: process.platform === "darwin", term: termApps().map(({ id, name }) => ({ id, name })), title: TITLE, root: ROOT, dataDir: path.relative(ROOT, DATA), docsDir: path.relative(ROOT, DOCS_DIR) || ".", docs: listDocs(), pins: listPins(), catOrder: CAT_ORDER, iv: IV }).replace(/</g, "\\u003c");
+const pageConfig = () => JSON.stringify({ build: BUILD, version: readVersion(SKILL_DIR), macNotify: process.platform === "darwin" || (process.platform === "win32" && !!retrieverBin()), term: termApps().map(({ id, name }) => ({ id, name })), title: TITLE, root: ROOT, dataDir: path.relative(ROOT, DATA), docsDir: path.relative(ROOT, DOCS_DIR) || ".", docs: listDocs(), pins: listPins(), catOrder: CAT_ORDER, iv: IV }).replace(/</g, "\\u003c");
 const server = http.createServer(async (req, res) => {
   // DNS rebinding 対策: Host が自分（127.0.0.1 か localhost の、このポート）でなければ何も返さない
   const host = req.headers.host || "";
@@ -1032,7 +1039,8 @@ try {
   if (ok && info.pid !== process.pid) {
     if (info.build === BUILD) { console.log(`すでに動いています: ${info.url}（プロセス番号 ${info.pid}）`); process.exit(0); }
     // 古い版のサーバーが動いている。このスキルのサーバーだと確かめてから止め、新しい版に入れ替える。
-    let cmd = ""; try { cmd = execFileSync("ps", ["-p", String(info.pid), "-o", "command="], { encoding: "utf8" }); } catch {}
+    // Windows には ps が無い。上で /state に答えたことと、server.json のプロジェクトがここと同じことで、このスキルのサーバーとみなす
+    let cmd = ""; try { cmd = process.platform === "win32" ? (info.project === ROOT ? `dev-status-site/scripts/server.mjs ${ROOT}` : "") : execFileSync("ps", ["-p", String(info.pid), "-o", "command="], { encoding: "utf8" }); } catch {}
     if (!/dev-status-site[\/\\]scripts[\/\\]server\.mjs/.test(cmd) || !cmd.includes(ROOT)) { console.log(`すでに別のプロセスが動いています: ${info.url}（プロセス番号 ${info.pid}）`); process.exit(0); }
     console.log(`古い版のサーバー（プロセス番号 ${info.pid}）を止めて、新しい版に入れ替えます。`);
     try { process.kill(info.pid, "SIGTERM"); } catch {}

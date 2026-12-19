@@ -15,7 +15,8 @@ const git = (cwd, args) => { try { return execFileSync("git", ["-C", cwd, ...arg
 // ホームのフォルダ全体を git で管理している人もいるので、たどった先がホームか / なら、指定したフォルダを使う。
 export function projectRoot(dir) {
   let abs = path.resolve(dir); try { abs = fs.realpathSync(abs); } catch {}
-  const top = git(abs, ["rev-parse", "--show-toplevel"]);
+  // Windows の git は C:/Users/... のように / で返すので、path.resolve で C:\Users\... にそろえる（アプリと同じ書き方で覚えるため）
+  const raw = git(abs, ["rev-parse", "--show-toplevel"]), top = raw ? path.resolve(raw) : "";
   let home = os.homedir(); try { home = fs.realpathSync(home); } catch {}
   return top && top !== home && top !== "/" ? top : abs;
 }

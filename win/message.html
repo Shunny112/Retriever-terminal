@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<!-- 読み込む前や、うまくいかなかったときに面に出す画面。題と中身は ?t=…&d=… で受け取る。 -->
+<style>
+  :root { color-scheme:dark; }
+  html, body { margin:0; height:100%; background:transparent; color:#e4e3e8; font:12.5px/1.6 "Cascadia Mono", Consolas, Menlo, "BIZ UDGothic", "Hiragino Sans", monospace; }
+  body { display:grid; place-items:center; }
+  div { max-width:560px; padding:24px; }
+  h1 { font-size:12.5px; color:#48c369; margin:0 0 8px; font-weight:600; }
+  p { color:#a3a1ab; white-space:pre-wrap; margin:0; user-select:text; }
+</style></head>
+<body><div><h1 id="t"></h1><p id="d"></p></div>
+<script>
+const u = new URLSearchParams(location.search);
+document.getElementById("t").textContent = u.get("t") || "";
+document.getElementById("d").textContent = u.get("d") || "";
+</script>
+</body></html>

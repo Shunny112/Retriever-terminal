@@ -1,0 +1,19 @@
+{
+  "name": "retriever-windows",
+  "productName": "Retriever",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Retriever の Windows アプリ（Electron）。中身は Mac アプリと同じローカルのサイトとターミナル。",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "pack": "node pack.mjs"
+  },
+  "dependencies": {
+    "node-pty": "1.1.0"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "45.8.2"
+  }
+}

@@ -61,7 +61,11 @@ export function createUpdater({ skillDir, regDir, autoOn, log }) {
       for (const f of ["install.sh", "VERSION", "SKILL.md", "scripts/server.mjs", "scripts/index.html", "scripts/english.js", "scripts/language.js", "scripts/start.sh"])
         if (!fs.existsSync(path.join(dir, f))) throw new Error(`中身がそろっていません（${f} が無い）`);
       if (readVersion(dir) !== ver) throw new Error(`中身の版（${readVersion(dir) || "なし"}）がリリース（${ver}）と合いません`);
-      await run("sh", [path.join(dir, "install.sh")], { cwd: dir });
+      // Windows には sh が無いので、Node 版（install.mjs）で入れる。Mac・Linux はこれまでどおり install.sh
+      if (process.platform === "win32") {
+        if (!fs.existsSync(path.join(dir, "install.mjs"))) throw new Error("この版は Windows で入れられません（install.mjs が無い）");
+        await run(process.execPath, [path.join(dir, "install.mjs")], { cwd: dir });
+      } else await run("sh", [path.join(dir, "install.sh")], { cwd: dir });
       return ver;
     } finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} }
   }
