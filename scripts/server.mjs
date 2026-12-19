@@ -18,6 +18,12 @@ import { detect, projectRoot } from "./detect.mjs";
 import { createAgentWatcher, recentWorkDirs } from "./agents.mjs";
 import { createUpdater, readVersion } from "./update.mjs";
 import { createIntegrations } from "./integrations.mjs";
+import { fillCommonPath, fillShellPath } from "./env-path.mjs";
+
+// アプリから起動すると PATH が短く、gh（GitHub の欄）や docker などが見つからない。先によく使われる場所を足し、
+// 裏でログインシェルの PATH も聞いて足す（足せたら、GitHub と連携をすぐ読み直す。下の pathReady）。
+fillCommonPath();
+const pathReady = fillShellPath();
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // 自分で起動するサーバーは、メモリを小さく使う設定で動かす（若い世代の領域を1MBに、古い世代は128MBまで。実測で1つあたり約11MB減る）
@@ -145,7 +151,9 @@ async function checkSite(s) {
   const r = { ok: false, code: 0, version: "", access: null, error: "" };
   const t0 = performance.now();
   try {
-    const res = await fetch(s.url, { redirect: "manual", signal: AbortSignal.timeout(10000), headers: { "cache-control": "no-cache" } });
+    // 長く動いていると、相手に閉じられた接続を使い回して「fetch failed」になることがある。そのときは1回だけやり直す
+    const get = () => fetch(s.url, { redirect: "manual", signal: AbortSignal.timeout(10000), headers: { "cache-control": "no-cache" } });
+    const res = await get().catch(e => { if (e.name === "TimeoutError") throw e; return get(); });
     r.code = res.status;
     const loc = res.headers.get("location") || "";
     if (s.expectAccess) r.access = res.status >= 300 && res.status < 400 && /cloudflareaccess\.com/.test(loc);
@@ -156,7 +164,7 @@ async function checkSite(s) {
       const m = html.match(/(?:src|href)="([^"]+(?:index|entry|main|app)[-.][^"]+\.js)"/);
       r.version = m ? m[1].split("/").pop().replace(/\.js$/, "") : "";
     }
-  } catch (e) { r.error = e.name === "TimeoutError" ? "10秒で応答なし" : String(e.message || e); }
+  } catch (e) { r.error = e.name === "TimeoutError" ? "10秒で応答なし" : String(e.message || e) + (e.cause?.code ? `（${e.cause.code}）` : ""); }
   r.ms = Math.round(performance.now() - t0);
   record(s.key, r.ms, r.ok);
   const prev = state.sites[s.key];
@@ -173,6 +181,9 @@ async function checkSite(s) {
 // ---- GitHub（gh で読み取りだけ）----
 const run = (cmd, args, opts = {}) => new Promise((ok, ng) => execFile(cmd, args, { timeout: 30000, maxBuffer: 8 << 20, ...opts }, (e, out, err) => e ? ng(new Error(String(err || e.message).trim().split("\n")[0])) : ok(out)));
 const gh = async (args) => JSON.parse(await run("gh", args));
+// gh が無い・ログインしていないときは、直し方が分かる言葉にする
+const ghError = m => /ENOENT/.test(m) ? "gh（GitHub のコマンド）が見つかりません。https://cli.github.com/ から入れて、ターミナルで gh auth login を実行してください"
+  : /gh auth login|not logged|authentication/i.test(m) ? "gh にログインしていません。ターミナルで gh auth login を実行してください" : m;
 function ciOf(rollup = []) {
   if (!rollup.length) return "なし";
   const v = rollup.map(c => (c.conclusion || c.state || c.status || "").toUpperCase());
@@ -236,7 +247,7 @@ async function checkRepo(R) {
     for (const p of r.open) { const k = R.key + "#" + p.n; if (!state.knownPRs[k]) { state.knownPRs[k] = "open"; if (prev) log(`${R.name}に PR #${p.n} が出ました（${p.title}）。`); } }
     for (const p of merged.slice(0, 30)) { const k = R.key + "#" + p.number; if (state.knownPRs[k] === "open") log(`${R.name}の PR #${p.number} がマージされました（${p.title}）。`); state.knownPRs[k] = "merged"; }
     persist();
-  } catch (e) { const o = prev || {}; Object.assign(r, { error: e.message, open: o.open || [], merged: o.merged || [], mergedAll: o.mergedAll || [], head: o.head, commits: o.commits, runs: o.runs, releases: o.releases, commitsAll: o.commitsAll }); }
+  } catch (e) { const o = prev || {}; Object.assign(r, { error: ghError(e.message), open: o.open || [], merged: o.merged || [], mergedAll: o.mergedAll || [], head: o.head, commits: o.commits, runs: o.runs, releases: o.releases, commitsAll: o.commitsAll }); }
   state.repos[R.key] = r;
 }
 
@@ -494,6 +505,7 @@ function kickRepos() {
 }
 integ.start();
 loopSites(); loopRepos(); loopLocal(); pollAgents();
+pathReady.then(added => { if (added.length) { loopRepos(); integ.refresh(); } });
 for (const R of LOCAL_REPOS) watchGitDir(R);
 setInterval(pollAgents, agents && agents.startWatch(onAgents) ? 20000 : 3000);
 // GitHub は、最後に全部読んでから IV.github 秒たったら読む（push を見つけて読んだ直後に、また読まない）

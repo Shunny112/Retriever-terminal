@@ -7,7 +7,7 @@ Retriever は、いま作業しているプロジェクトの状況を、自分�
 Mac アプリは、ターミナルで次の1行を実行すると入ります。
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Shunny112/chacking-real-tool/main/app/get.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Shunny112/Retriever-terminal/main/app/get.sh | sh
 ```
 
 - 自分のパソコンでアプリを組み立てて、「アプリケーション」フォルダに入れます。App Store は通しません。
@@ -18,8 +18,8 @@ curl -fsSL https://raw.githubusercontent.com/Shunny112/chacking-real-tool/main/a
 Claude Code・Codex のスキルだけを入れるときは、次を実行します。
 
 ```sh
-git clone https://github.com/Shunny112/chacking-real-tool.git
-cd chacking-real-tool
+git clone https://github.com/Shunny112/Retriever-terminal.git
+cd Retriever-terminal
 sh install.sh
 ```
 
@@ -129,7 +129,7 @@ sh install.sh
 | こうなる | こうする |
 |---|---|
 | 「Node.js が入っていません」と出る | https://nodejs.org/ から入れるか、`brew install node` を実行して、開き直す |
-| GitHub の欄が出ない | ターミナルで `gh auth login` を実行する |
+| GitHub の欄が出ない | ターミナルで `gh auth login` を実行する。v1.4.2 からは、`gh` を `~/.zshrc` で足した場所（`~/.npm-global/bin` など）に入れていても、アプリから見つけられます |
 | 本番の欄が出ない | 設定ファイルの `sites` に本番の URL を書く |
 | 通知が出ない | 「システム設定 → 通知」で「Retriever」または「スクリプトエディタ」を許可する。右上のベルで、通知がオンか確かめる |
 | 「サーバーと切れています」と出る | 数秒待つ（新しい版に入れ替わっている途中のことが多い）。戻らなければ `⌘R` |

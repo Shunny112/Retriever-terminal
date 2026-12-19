@@ -1,11 +1,11 @@
 #!/bin/sh
 # Retriever の Mac アプリを、GitHub から取ってきて、このパソコンで組み立てて入れる。
 # App Store を通さずに入れる方法。使い方（ターミナルで1行）:
-#   curl -fsSL https://raw.githubusercontent.com/Shunny112/chacking-real-tool/main/app/get.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/Shunny112/Retriever-terminal/main/app/get.sh | sh
 # このパソコンで組み立てるので、「開発元を確認できない」の警告は出ない。
 # 要るもの: Xcode か Command Line Tools（無ければ xcode-select --install で入る）、Node.js 20 以上
 set -e
-REPO="${RETRIEVER_REPO:-Shunny112/chacking-real-tool}"
+REPO="${RETRIEVER_REPO:-Shunny112/Retriever-terminal}"
 command -v swiftc >/dev/null 2>&1 || {
   echo "組み立てに使う Command Line Tools がありません。出てくる窓で「インストール」を押し、終わったらもう一度この1行を実行してください。" >&2
   xcode-select --install 2>/dev/null || true

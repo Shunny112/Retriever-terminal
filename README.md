@@ -29,7 +29,7 @@ In the Mac app you can open projects in tabs, split a tab left/right or up/down,
 Run this one line in Terminal. It downloads the source from GitHub, builds the app on your Mac, puts it in Applications and opens it. It does not go through the App Store. Because the app is built on your own Mac, macOS does not show the "unidentified developer" warning.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Shunny112/chacking-real-tool/main/app/get.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Shunny112/Retriever-terminal/main/app/get.sh | sh
 ```
 
 You need the Command Line Tools (a window offers to install them if they are missing; run the line again afterwards) and Node.js 20 or later. For the GitHub section you also need `gh`, signed in with `gh auth login`. From v1.2.0 the app updates itself: it checks GitHub releases one minute after launch and every 6 hours, rebuilds the new version in the background, and asks you to relaunch. You can also choose Retriever → Check for Updates…. If you installed v1.1.0 or earlier, run the same line once more to get this.
@@ -47,8 +47,8 @@ You need the Command Line Tools (a window offers to install them if they are mis
 ## Use it from Claude Code / Codex (optional)
 
 ```sh
-git clone https://github.com/Shunny112/chacking-real-tool.git
-cd chacking-real-tool
+git clone https://github.com/Shunny112/Retriever-terminal.git
+cd Retriever-terminal
 sh install.sh
 ```
 
@@ -94,7 +94,7 @@ The interface is in Japanese by default. To switch to English, open Settings (�
 Mac アプリは、ターミナルで次の1行を実行すると入ります（App Store は通しません）。くわしくは「[Mac アプリ](#mac-アプリベータ)」を見てください。
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Shunny112/chacking-real-tool/main/app/get.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Shunny112/Retriever-terminal/main/app/get.sh | sh
 ```
 
 **表示言語**　Mac は「設定」（⌘,）の「言語」、ブラウザは右上の色の丸から「言語」を開き、「日本語」または「English」を選びます。初回の案内からも変更できます。メモや資料の内容は変わりません。
@@ -125,8 +125,8 @@ curl -fsSL https://raw.githubusercontent.com/Shunny112/chacking-real-tool/main/a
 GitHub から取ってくる場合:
 
 ```sh
-git clone https://github.com/Shunny112/chacking-real-tool.git
-cd chacking-real-tool
+git clone https://github.com/Shunny112/Retriever-terminal.git
+cd Retriever-terminal
 sh install.sh
 ```
 
@@ -149,7 +149,7 @@ sh install.sh
 ターミナルで次の1行を実行すると、GitHub から取ってきて、自分のパソコンでアプリを組み立て、「アプリケーション」フォルダに入れて開きます。自分のパソコンで組み立てるので、「開発元を確認できない」の警告は出ません。
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Shunny112/chacking-real-tool/main/app/get.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Shunny112/Retriever-terminal/main/app/get.sh | sh
 ```
 
 - 要るもの: Command Line Tools（無ければ、実行したときに入れる窓が出ます。入れ終わったら、もう一度同じ1行を実行します）と Node.js 20 以上

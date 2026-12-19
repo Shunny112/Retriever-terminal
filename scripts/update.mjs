@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFile } from "node:child_process";
 
-const REPO = "Shunny112/chacking-real-tool";
+const REPO = "Shunny112/Retriever-terminal";
 // 試すとき用に、問い合わせ先を差し替えられる（ふだんは GitHub）
 const API = process.env.DEV_STATUS_UPDATE_API || `https://api.github.com/repos/${REPO}/releases/latest`;
 const TARBALL = process.env.DEV_STATUS_UPDATE_TARBALL || `https://codeload.github.com/${REPO}/tar.gz/refs/tags/{tag}`;

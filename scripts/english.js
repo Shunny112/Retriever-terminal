@@ -1,6 +1,8 @@
 // English interface strings. Keep project content and filenames unchanged.
 globalThis.retrieverEnglish = {
   "メニュー": "Menu",
+  "gh（GitHub のコマンド）が見つかりません。https://cli.github.com/ から入れて、ターミナルで gh auth login を実行してください": "gh (the GitHub CLI) was not found. Install it from https://cli.github.com/ and run gh auth login in a terminal.",
+  "gh にログインしていません。ターミナルで gh auth login を実行してください": "gh is not signed in. Run gh auth login in a terminal.",
   "左の一覧を閉じる（⌘B）": "Hide sidebar (⌘B)",
   "左の一覧を閉じる": "Hide sidebar",
   "文字の大きさ": "Text size",

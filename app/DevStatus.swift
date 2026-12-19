@@ -82,7 +82,17 @@ enum Backend {
   static func ensureSkill() throws -> URL {
     let cands = [".agents/skills/dev-status-site", ".claude/skills/dev-status-site"].map { home.appendingPathComponent($0) }
     try needNode()
-    if let installed = cands.first(where: { fm.fileExists(atPath: $0.appendingPathComponent("scripts/start.sh").path) }) {
+    if var installed = cands.first(where: { fm.fileExists(atPath: $0.appendingPathComponent("scripts/start.sh").path) }) {
+      // アプリに入れてあるスキルのほうが新しければ入れ直す（アプリを新しくしても、古いサーバーのままにならないように）。
+      // 入れ直すと、動いているサーバーは自分のファイルが変わったことに気づいて新しい版に入れ替わる。
+      if let bundled = Bundle.main.resourceURL?.appendingPathComponent("skill"),
+         fm.fileExists(atPath: bundled.appendingPathComponent("install.sh").path) {
+        let ver = { (u: URL) in ((try? String(contentsOf: u.appendingPathComponent("VERSION"), encoding: .utf8)) ?? "0.0.0").trimmingCharacters(in: .whitespacesAndNewlines) }
+        if AppUpdater.newer(ver(bundled), than: ver(installed)) {
+          _ = try? shell("sh \"$0\"", [bundled.appendingPathComponent("install.sh").path])
+          if let s = cands.first(where: { fm.fileExists(atPath: $0.appendingPathComponent("scripts/start.sh").path) }) { installed = s }
+        }
+      }
       // 古いスキルを上書きせず、言語切り替えに対応した同梱版を使う。
       if !fm.fileExists(atPath: installed.appendingPathComponent("scripts/language.js").path),
          let bundled = Bundle.main.resourceURL?.appendingPathComponent("skill"),
@@ -2150,7 +2160,7 @@ final class ClosureItem: NSMenuItem {
 // 入れ替えたあとは、開き直すかを聞く（作業中のタブを勝手に閉じないため）。自動の更新をオフにしていれば、メニューから選んだときだけ動く。
 final class AppUpdater {
   static let shared = AppUpdater()
-  let repo = ProcessInfo.processInfo.environment["RETRIEVER_REPO"] ?? "Shunny112/chacking-real-tool"
+  let repo = ProcessInfo.processInfo.environment["RETRIEVER_REPO"] ?? "Shunny112/Retriever-terminal"
   private var busy = false
   private var installed: String?  // 入れ替え済みで、開き直すのを待っている版
   private var timer: Timer?
