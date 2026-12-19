@@ -369,7 +369,8 @@ function quotePath(f, kind) {
     return /^[\w\-./,:@%+]+$/.test(s) ? s : "'" + s.replace(/'/g, "'\\''") + "'";
   }
   if (kind === "cmd") return /[\s&()^|<>%!"]/.test(f) ? `"${f}"` : f;
-  return /^[\w\-.\\/:]+$/.test(f) ? f : "'" + f.replace(/'/g, "''") + "'"; // PowerShell
+  // PowerShell は ' のほかに ‘ ’ ‚ ‛ も一重引用符として扱うので、どれも二つ重ねて守る
+  return /^[\w\-.\\/:]+$/.test(f) ? f : "'" + f.replace(/['\u2018\u2019\u201A\u201B]/g, m => m + m) + "'";
 }
 function insertText(p, s) { if (p.kind === "term" && s) js(p, `T.paste('${Buffer.from(s, "utf8").toString("base64")}')`); }
 function insertPaths(p, files) { if (files.length) insertText(p, files.map(f => quotePath(f, p.shellKind || (IS_WIN ? "pwsh" : "posix"))).join(" ") + " "); }
