@@ -62,8 +62,11 @@ const sitePrefs = () => { try { return JSON.parse(fs.readFileSync(path.join(REG_
 // ================================================================
 const argv = process.argv.slice(app.isPackaged ? 1 : 2);
 const flag = name => argv.indexOf(name);
-if (flag("--notify") >= 0) {
-  const i = flag("--notify"), title = String(argv[i + 1] || "Retriever"), body = String(argv[i + 2] || "");
+if (flag("--notify-b64") >= 0 || flag("--notify") >= 0) {
+  // サーバーは --notify-b64 <base64の題> <base64の本文> で呼ぶ（文字が --… で始まっても Chromium の設定として読まれないように）
+  const b64 = flag("--notify-b64") >= 0, i = b64 ? flag("--notify-b64") : flag("--notify");
+  const dec = v => b64 ? Buffer.from(String(v || ""), "base64").toString("utf8") : String(v || "");
+  const title = dec(argv[i + 1]) || "Retriever", body = dec(argv[i + 2]);
   if (IS_WIN) app.setAppUserModelId(AUMID);
   app.whenReady().then(() => {
     if (!Notification.isSupported()) return app.exit(2);
@@ -368,12 +371,18 @@ function quotePath(f, kind) {
     const s = IS_WIN ? f.replace(/^([A-Za-z]):\\/, (_, d) => `/${d.toLowerCase()}/`).replace(/\\/g, "/") : f; // Git Bash は /c/Users/... の形
     return /^[\w\-./,:@%+]+$/.test(s) ? s : "'" + s.replace(/'/g, "'\\''") + "'";
   }
-  if (kind === "cmd") return /[\s&()^|<>%!"]/.test(f) ? `"${f}"` : f;
+  // コマンドプロンプトでは、引用符の中でも %…% と !…! が置き換わり、確実には守れない。そういう名前は入れない（main 側で外す）
+  if (kind === "cmd") return /[\s&()^|<>"]/.test(f) ? `"${f}"` : f;
   // PowerShell は ' のほかに ‘ ’ ‚ ‛ も一重引用符として扱うので、どれも二つ重ねて守る
   return /^[\w\-.\\/:]+$/.test(f) ? f : "'" + f.replace(/['\u2018\u2019\u201A\u201B]/g, m => m + m) + "'";
 }
 function insertText(p, s) { if (p.kind === "term" && s) js(p, `T.paste('${Buffer.from(s, "utf8").toString("base64")}')`); }
-function insertPaths(p, files) { if (files.length) insertText(p, files.map(f => quotePath(f, p.shellKind || (IS_WIN ? "pwsh" : "posix"))).join(" ") + " "); }
+function insertPaths(p, files) {
+  const kind = p.shellKind || (IS_WIN ? "pwsh" : "posix");
+  const ok = kind === "cmd" ? files.filter(f => !/[%!]/.test(f)) : files;
+  if (ok.length < files.length) termLog("% か ! を含む場所は、コマンドプロンプトに入れませんでした");
+  if (ok.length) insertText(p, ok.map(f => quotePath(f, kind)).join(" ") + " ");
+}
 
 // 画像（クリップボードの画像など）は一時フォルダに PNG で保存して、その場所を入れる
 const IMG_DIR = path.join(os.tmpdir(), "retriever-images");

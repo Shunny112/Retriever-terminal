@@ -96,7 +96,10 @@ function macNotify(kind, title, body, key) {
   // アプリが出せなかったら（署名などで通知を断られたとき）、6時間はアプリを使わずに osascript で出す（毎回アプリを起こさない）。
   const bin = Date.now() - appNoteFailAt > 6 * 3600e3 ? retrieverBin() : "";
   if (bin) {
-    execFile(bin, ["--notify", t, b], { timeout: 12000 }, e => {
+    // Windows のアプリ（Electron）は、引数の中の --… を Chromium の設定として読んでしまう。PR の題などをそのまま渡さず、
+    // base64 にして渡す（base64 は - で始まらない）
+    const args = process.platform === "win32" ? ["--notify-b64", Buffer.from(t).toString("base64"), Buffer.from(b).toString("base64")] : ["--notify", t, b];
+    execFile(bin, args, { timeout: 12000 }, e => {
       if (!e || e.code === 2) return;
       appNoteFailAt = Date.now();
       console.error("アプリから通知を出せませんでした。しばらく別の方法で出します: " + String(e.stderr || e.message).trim().split("\n").pop());
@@ -1039,8 +1042,11 @@ try {
   if (ok && info.pid !== process.pid) {
     if (info.build === BUILD) { console.log(`すでに動いています: ${info.url}（プロセス番号 ${info.pid}）`); process.exit(0); }
     // 古い版のサーバーが動いている。このスキルのサーバーだと確かめてから止め、新しい版に入れ替える。
-    // Windows には ps が無い。上で /state に答えたことと、server.json のプロジェクトがここと同じことで、このスキルのサーバーとみなす
-    let cmd = ""; try { cmd = process.platform === "win32" ? (info.project === ROOT ? `dev-status-site/scripts/server.mjs ${ROOT}` : "") : execFileSync("ps", ["-p", String(info.pid), "-o", "command="], { encoding: "utf8" }); } catch {}
+    // そのプロセスの本当のコマンドを見て、このスキルのサーバーか確かめる（server.json は書き換えられるので信じない）。Windows には ps が無いので CIM で聞く
+    const pid = Number(info.pid);
+    let cmd = ""; try { cmd = !Number.isInteger(pid) || pid <= 0 ? "" : process.platform === "win32"
+      ? execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`], { encoding: "utf8", windowsHide: true, timeout: 15000 })
+      : execFileSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8" }); } catch {}
     if (!/dev-status-site[\/\\]scripts[\/\\]server\.mjs/.test(cmd) || !cmd.includes(ROOT)) { console.log(`すでに別のプロセスが動いています: ${info.url}（プロセス番号 ${info.pid}）`); process.exit(0); }
     console.log(`古い版のサーバー（プロセス番号 ${info.pid}）を止めて、新しい版に入れ替えます。`);
     try { process.kill(info.pid, "SIGTERM"); } catch {}
