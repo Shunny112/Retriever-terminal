@@ -44,6 +44,29 @@ You need the Command Line Tools (a window offers to install them if they are mis
 | Settings | ⌘, |
 | Guide | ⌘? |
 
+## Install the Windows app (beta)
+
+Run this one line in PowerShell. It downloads the source from GitHub, builds the app on your PC, adds it to the Start menu and opens it. Because the app is built on your own PC, Windows does not show the "unknown publisher" (SmartScreen) warning.
+
+```powershell
+irm https://raw.githubusercontent.com/Shunny112/Retriever-terminal/main/win/get.ps1 | iex
+```
+
+You need Windows 10 or 11 and Node.js 20 or later (`winget install OpenJS.NodeJS.LTS`). Install git too (`winget install Git.Git`) so Retriever can find the top folder of each project, and `gh` for the GitHub section. The app is installed under `%LOCALAPPDATA%\Programs\Retriever` and updates itself the same way as the Mac app. The terminal opens PowerShell by default; you can choose another shell in Settings. The Windows app is newer than the Mac app and has had less testing, so please report problems in Issues.
+
+| Action | Keys |
+|---|---|
+| New tab (project list) | Ctrl+Shift+T |
+| Split right / down | Ctrl+Shift+D / Ctrl+Shift+E |
+| Open a terminal on the right | Ctrl+Shift+J |
+| Choose a project / open a folder | Ctrl+Shift+P / Ctrl+Shift+O |
+| Zoom or restore a pane | Ctrl+Shift+Enter |
+| Close a pane | Ctrl+Shift+W |
+| Settings | Ctrl+, |
+| Guide | F1 |
+
+The same items are in the ≡ menu at the top right of the window.
+
 ## Use it from Claude Code / Codex (optional)
 
 ```sh
@@ -68,7 +91,7 @@ The interface is in Japanese by default. To switch to English, open Settings (�
 
 ## Requirements
 
-- macOS (the app). The site also runs on Linux, and on Windows with `node scripts/server.mjs --project <folder>`
+- macOS 13 or later, or Windows 10 / 11 (beta), for the app. The site also runs in a browser on Linux
 - Node.js 20 or later, git, and `gh` for the GitHub section
 
 ---
@@ -116,7 +139,7 @@ curl -fsSL https://raw.githubusercontent.com/Shunny112/Retriever-terminal/main/a
 
 ## 必要なもの
 
-- Node.js 20 以上（macOS / Linux。Windows では `node scripts/server.mjs --project プロジェクトのフォルダ` で直接起動します）
+- Node.js 20 以上（macOS・Windows・Linux。Windows ではアプリでも使えます。「[Windows アプリ](#windows-アプリベータ)」を見てください）
 - git
 - GitHub の欄を出すなら `gh`（`gh auth login` 済み）
 
@@ -188,6 +211,32 @@ sh app/build.sh --install
 - Node.js（20 以上）が要ります。
 - スキルをまだ入れていなくても、アプリが中に持っているスキルを最初に入れます。
 - 「Developer ID Application」の証明書があれば、それで署名します。さらに `NOTARY_PROFILE=<名前> sh app/build.sh` とすると Apple の公証を通し、ほかの人に配れる形（`app/dist/Retriever-mac.zip`）になります。
+
+## Windows アプリ（ベータ）
+
+PowerShell で次の1行を実行すると、GitHub から取ってきて、自分のパソコンでアプリを組み立て、スタートメニューに置いて開きます。自分のパソコンで組み立てるので、「発行元を確認できない」（SmartScreen）の警告は出ません。
+
+```powershell
+irm https://raw.githubusercontent.com/Shunny112/Retriever-terminal/main/win/get.ps1 | iex
+```
+
+- 要るもの: Windows 10 または 11、Node.js 20 以上（`winget install OpenJS.NodeJS.LTS`）。git（`winget install Git.Git`）も入れておくと、プロジェクトの一番上のフォルダを見分けられます。GitHub の欄には `gh` が要ります
+- 入る場所は `%LOCALAPPDATA%\Programs\Retriever` です。Mac アプリと同じく、自分で新しい版にします
+- ターミナルは初めは PowerShell で開きます。設定でほかのシェルにも変えられます
+- Mac アプリより新しく、まだ試した数が少ない版です。うまく動かない所があれば Issues で知らせてください
+
+| 操作 | キー |
+|---|---|
+| 新しいタブ（プロジェクトの一覧が出る） | Ctrl+Shift+T |
+| 右に分ける ／ 下に分ける | Ctrl+Shift+D ／ Ctrl+Shift+E |
+| ターミナルを右に開く | Ctrl+Shift+J |
+| プロジェクトを選ぶ ／ フォルダを選んで開く | Ctrl+Shift+P ／ Ctrl+Shift+O |
+| 面を広げる・戻す | Ctrl+Shift+Enter |
+| 面を閉じる | Ctrl+Shift+W |
+| 設定 | Ctrl+, |
+| 使い方 | F1 |
+
+同じ操作は、窓の右上の「≡」のメニューにもあります。
 
 ## 使い方
 

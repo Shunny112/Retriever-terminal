@@ -1,0 +1,135 @@
+# Windows 版を GitHub の Windows の環境で組み立てて、動くかを確かめる。
+# 確かめること: 組み立てて入れられる（win/build.ps1）・ターミナル（node-pty / ConPTY）が動く・スキルを入れてサイトが応答する・
+# アプリを開くと、前の画面（サイトとターミナルの2面）を戻してサーバーを起動する・通知のモードで落ちない。最後に画面を撮って残す。
+name: windows-smoke
+
+on:
+  push:
+    branches: [windows-app]
+    paths: ["win/**", "scripts/**", "app/term/**", "install.mjs", "VERSION", ".github/workflows/windows-smoke.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: 組み立てて入れる（build.ps1）
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File win\build.ps1 -NoLaunch
+
+      - name: 入った場所とスタートメニューを確かめる
+        run: |
+          $base = Join-Path $env:LOCALAPPDATA 'Programs\Retriever'
+          $exe = (Get-Content (Join-Path $base 'current.txt') -Raw).Trim()
+          if (-not (Test-Path $exe)) { throw "Retriever.exe がありません: $exe" }
+          $lnk = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Retriever.lnk'
+          if (-not (Test-Path $lnk)) { throw "スタートメニューのショートカットがありません" }
+          "RETRIEVER_EXE=$exe" >> $env:GITHUB_ENV
+          Get-ChildItem (Split-Path $exe) | Select-Object Name, Length | Format-Table | Out-String | Write-Host
+
+      - name: ターミナル（node-pty / ConPTY）で PowerShell を動かす
+        working-directory: win
+        run: |
+          @'
+          const pty = require("node-pty");
+          const p = pty.spawn("powershell.exe", ["-NoLogo", "-NoProfile", "-Command", "Write-Output ('pty-' + 'ok')"], { cols: 80, rows: 24, useConpty: true });
+          let out = "";
+          p.onData(d => { out += d; });
+          p.onExit(({ exitCode }) => {
+            console.log(out);
+            if (!out.includes("pty-ok")) { console.error("出力に pty-ok がありません"); process.exit(1); }
+            console.log("exit", exitCode);
+            process.exit(0);
+          });
+          setTimeout(() => { console.error("時間切れ"); process.exit(1); }, 30000);
+          '@ | Set-Content pty-test.cjs
+          node pty-test.cjs
+
+      - name: スキルを入れて、サーバーを起動し、サイトが応答するか確かめる
+        run: |
+          node install.mjs
+          $skill = @("$HOME\.claude\skills\dev-status-site", "$HOME\.agents\skills\dev-status-site") | Where-Object { Test-Path "$_\scripts\server.mjs" } | Select-Object -First 1
+          if (-not $skill) { throw "スキルが入っていません" }
+          Write-Host "スキル: $skill"
+          $proj = Join-Path $env:RUNNER_TEMP 'proj-server'
+          git clone --quiet . $proj
+          $srv = Start-Process node -ArgumentList @("$skill\scripts\server.mjs", '--project', $proj, '--port', '8170') -PassThru -WindowStyle Hidden -RedirectStandardOutput "$env:RUNNER_TEMP\srv.out" -RedirectStandardError "$env:RUNNER_TEMP\srv.err"
+          $ok = $false
+          for ($i = 0; $i -lt 60 -and -not $ok; $i++) {
+            Start-Sleep -Milliseconds 500
+            try { $r = Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:8170/' -TimeoutSec 5; $ok = $r.StatusCode -eq 200 } catch {}
+          }
+          Get-Content "$env:RUNNER_TEMP\srv.out", "$env:RUNNER_TEMP\srv.err" -ErrorAction SilentlyContinue | Write-Host
+          if (-not $ok) { throw "サイトが応答しません" }
+          $info = Get-Content (Join-Path $proj '.dev-status\server.json') -Raw | ConvertFrom-Json
+          Write-Host "server.json: pid=$($info.pid) url=$($info.url)"
+          Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
+
+      - name: アプリを開き、前の画面（サイトとターミナル）を戻して、サーバーが起動するか確かめる
+        run: |
+          $proj = Join-Path $env:RUNNER_TEMP 'proj-app'
+          git clone --quiet . $proj
+          $userData = Join-Path $env:APPDATA 'Retriever'
+          New-Item -ItemType Directory -Force -Path $userData | Out-Null
+          $layout = @{ layout = @{ cur = 0; tabs = @(@{ active = 0; root = @{ d = 'h'; s = @(0.5, 0.5); c = @(@{ k = $proj }, @{ k = "term:$proj" }) } }) } }
+          $layout | ConvertTo-Json -Depth 10 | Set-Content (Join-Path $userData 'state.json') -Encoding UTF8
+          Get-Content (Join-Path $userData 'state.json') | Write-Host
+          $app = Start-Process $env:RETRIEVER_EXE -PassThru
+          $info = $null
+          for ($i = 0; $i -lt 90 -and -not $info; $i++) {
+            Start-Sleep -Seconds 1
+            if ($app.HasExited) { throw "アプリが終わってしまいました（終わりの番号 $($app.ExitCode)）" }
+            $f = Join-Path $proj '.dev-status\server.json'
+            if (Test-Path $f) { try { $info = Get-Content $f -Raw | ConvertFrom-Json } catch {} }
+          }
+          Get-Content (Join-Path $proj '.dev-status\server.log') -ErrorAction SilentlyContinue | Write-Host
+          if (-not $info) { throw "アプリがサーバーを起動しませんでした" }
+          $r = Invoke-WebRequest -UseBasicParsing -Uri $info.url -TimeoutSec 10
+          if ($r.StatusCode -ne 200) { throw "サイトが応答しません: $($r.StatusCode)" }
+          Write-Host "アプリが起動したサーバー: $($info.url)"
+          Start-Sleep -Seconds 15
+          if ($app.HasExited) { throw "アプリが途中で終わりました" }
+          "RETRIEVER_PID=$($app.Id)" >> $env:GITHUB_ENV
+
+      - name: 画面を撮る
+        if: always()
+        continue-on-error: true
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          New-Item -ItemType Directory -Force -Path shots | Out-Null
+          $bmp.Save("shots\app.png", [System.Drawing.Imaging.ImageFormat]::Png)
+
+      - name: 通知のモード（--notify-b64）で落ちないか確かめる
+        continue-on-error: true
+        run: |
+          $t = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('--test 題'))
+          $b = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('本文'))
+          $p = Start-Process $env:RETRIEVER_EXE -ArgumentList @('--notify-b64', $t, $b) -PassThru -Wait
+          Write-Host "終わりの番号: $($p.ExitCode)（0=出した 2=通知が使えない 1=出せなかった）"
+
+      - name: 記録を残す
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-smoke
+          path: |
+            shots/
+            ${{ runner.temp }}/proj-app/.dev-status/server.log
+            ${{ runner.temp }}/srv.*
+          if-no-files-found: ignore
