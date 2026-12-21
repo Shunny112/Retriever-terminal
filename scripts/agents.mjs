@@ -1,8 +1,11 @@
-// AI（Claude Code と Codex）がこのプロジェクトで今なにをしているかを、それぞれの作業記録（.jsonl）から読み取る。
+// AI（Claude Code・Codex・GitHub Copilot CLI・Cursor）がこのプロジェクトで今なにをしているかを、それぞれの作業記録（.jsonl）から読み取る。
 // - 読むだけで、書き込みはしない。指示の文面や AI の返答の中身は取り出さない（「指示を受けた」「◯◯を編集」のような要約だけ）。
 // - コマンドは Claude Code が付けた説明文だけを出し、説明が無いときは先頭の語（git、npm など）だけを出す（引数に秘密が入ることがあるため）。
 // - Claude Code: <設定フォルダ>/projects/<作業フォルダを符号化した名前>/*.jsonl（サブエージェントは <セッション>/subagents/*.jsonl）
 // - Codex: <CODEX_HOME>/sessions/年/月/日/rollout-*.jsonl
+// - GitHub Copilot CLI: <COPILOT_HOME か ~/.copilot>/session-state/<セッション>/events.jsonl（作業フォルダは session.start に書かれる）
+// - Cursor: ~/.cursor/projects/<作業フォルダを符号化した名前>/agent-transcripts/<会話>/<会話>.jsonl（サブエージェントは <会話>/subagents/*.jsonl）。
+//   時刻が書かれていないので、ファイルが更新された時刻を使う。
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -14,6 +17,9 @@ export function createAgentWatcher(ROOT) {
   const HOME = os.homedir();
   const enc = p => p.replace(/[^a-zA-Z0-9]/g, "-");
   const ENC_ROOT = enc(ROOT);
+  // Cursor のフォルダ名は、英数字以外の続きを1つの「-」にして、前後の「-」を落とした形
+  const cenc = p => p.replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  const CENC_ROOT = cenc(ROOT);
   const inside = p => !!p && (p === ROOT || p.startsWith(ROOT + path.sep));
   const rel = p => { const r = path.relative(ROOT, p); return r.split(path.sep).join("/") || "."; };
   const files = new Map();    // jsonl のパス → { offset, rest, agent, session, cwd, sub }
@@ -29,6 +35,10 @@ export function createAgentWatcher(ROOT) {
     try { for (const e of fs.readdirSync(HOME, { withFileTypes: true })) if (e.isDirectory() && /^\.claude(-|$)/.test(e.name)) out.add(path.join(HOME, e.name)); } catch {}
     return [...out].map(d => path.join(d, "projects")).filter(d => { try { return fs.statSync(d).isDirectory(); } catch { return false; } });
   }
+  const COPILOT = () => path.join(process.env.COPILOT_HOME ? path.resolve(process.env.COPILOT_HOME) : path.join(HOME, ".copilot"), "session-state");
+  const CURSOR = () => path.join(HOME, ".cursor", "projects");
+  // Cursor のプロジェクトのフォルダのうち、このプロジェクトか、その親のフォルダに当たるもの（ROOT そのものなら cwd を ROOT とみなせる）
+  const cursorMatch = name => { const n = cenc(name); return n === CENC_ROOT ? "self" : n && CENC_ROOT.startsWith(n + "-") ? "parent" : ""; };
   const recent = (f, since) => { try { const s = fs.statSync(f); return s.isFile() && s.mtimeMs > since ? s : null; } catch { return null; } };
 
   function listFiles() {
@@ -56,6 +66,26 @@ export function createAgentWatcher(ROOT) {
       let ents = []; try { ents = fs.readdirSync(dir); } catch { continue; }
       for (const n of ents) if (n.endsWith(".jsonl") && recent(path.join(dir, n), since)) out.push({ f: path.join(dir, n), agent: "codex" });
     }
+    const cp = COPILOT(); let cps = []; try { cps = fs.readdirSync(cp, { withFileTypes: true }); } catch {}
+    for (const d of cps) { const f = path.join(cp, d.name, "events.jsonl"); if (d.isDirectory() && recent(f, since)) out.push({ f, agent: "copilot" }); }
+    out.push(...cursorFiles(since));
+    return out;
+  }
+  function cursorFiles(since, only) {
+    const out = [], base = CURSOR();
+    let dirs = []; try { dirs = fs.readdirSync(base, { withFileTypes: true }); } catch { return out; }
+    for (const d of dirs) {
+      const m = d.isDirectory() && cursorMatch(d.name); if (!m) continue;
+      const td = path.join(base, d.name, "agent-transcripts"); if (only && only !== td) continue;
+      let convs = []; try { convs = fs.readdirSync(td, { withFileTypes: true }); } catch { continue; }
+      for (const c of convs) {
+        if (!c.isDirectory()) continue;
+        const f = path.join(td, c.name, c.name + ".jsonl"), cwd = m === "self" ? ROOT : "";
+        if (recent(f, since)) out.push({ f, agent: "cursor", cwd });
+        const sd = path.join(td, c.name, "subagents"); let subs = []; try { subs = fs.readdirSync(sd); } catch {}
+        for (const s of subs) if (s.endsWith(".jsonl") && recent(path.join(sd, s), since)) out.push({ f: path.join(sd, s), agent: "cursor", cwd, sub: true, parent: c.name });
+      }
+    }
     return out;
   }
 
@@ -67,7 +97,7 @@ export function createAgentWatcher(ROOT) {
     const where = abs ? (inside(abs) ? rel(abs) : "プロジェクトの外のファイル") : "";
     const hit = inside(abs);
     switch (name) {
-      case "Edit": case "MultiEdit": case "Write": case "NotebookEdit": return { text: `編集: ${where}`, file: hit ? rel(abs) : "", hit, kind: "edit" };
+      case "Edit": case "MultiEdit": case "Write": case "NotebookEdit": return { text: `編集: ${where}`, file: hit ? rel(abs) : "", files: hit ? [rel(abs)] : [], hit, kind: "edit" };
       case "Read": return { text: `読む: ${where}`, file: hit ? rel(abs) : "", hit, kind: "read" };
       case "Bash": {
         const cmd = String(input.command || "");
@@ -81,16 +111,55 @@ export function createAgentWatcher(ROOT) {
       default: return { text: name.startsWith("mcp__") ? `外部ツール: ${name.split("__")[1] || name}` : `ツール: ${name}`, hit: false, kind: "other" };
     }
   }
+  // apply_patch の形（*** Update File: …）の編集。Codex と Copilot が使う。
+  function patchTool(raw, cwd) {
+    const fs_ = [...raw.matchAll(/\*\*\* (?:Update|Add|Delete) File: (.+)/g)].map(m => path.resolve(cwd || ROOT, m[1].trim()));
+    const mine = fs_.filter(inside);
+    return { text: `編集: ${mine.length ? mine.map(rel).slice(0, 3).join("、") + (mine.length > 3 ? ` ほか${mine.length - 3}件` : "") : "プロジェクトの外のファイル"}`, file: mine[0] ? rel(mine[0]) : "", files: mine.map(rel), hit: mine.length > 0, kind: "edit" };
+  }
+  // 1つのファイルを編集・読む操作
+  function fileTool(kind, fp, cwd) {
+    const abs = fp ? path.resolve(cwd || ROOT, String(fp)) : "", hit = inside(abs);
+    const where = abs ? (hit ? rel(abs) : "プロジェクトの外のファイル") : "";
+    return { text: `${kind === "edit" ? "編集" : "読む"}: ${where}`, file: hit ? rel(abs) : "", files: hit ? [rel(abs)] : [], hit, kind };
+  }
+  const runTool = (desc, cmd) => { cmd = String(cmd || ""); return { text: `実行: ${short(desc) || cmd.trim().split(/\s+/)[0] || "コマンド"}`, hit: cmd.includes(ROOT), kind: "run" }; };
   function codexTool(name, raw, cwd) {
     raw = String(raw || "");
-    if (name === "apply_patch" || /\*\*\* (Update|Add|Delete) File: /.test(raw)) {
-      const fs_ = [...raw.matchAll(/\*\*\* (?:Update|Add|Delete) File: (.+)/g)].map(m => path.resolve(cwd || ROOT, m[1].trim()));
-      const mine = fs_.filter(inside);
-      return { text: `編集: ${mine.length ? mine.map(rel).slice(0, 3).join("、") + (mine.length > 3 ? ` ほか${mine.length - 3}件` : "") : "プロジェクトの外のファイル"}`, file: mine[0] ? rel(mine[0]) : "", hit: mine.length > 0, kind: "edit" };
-    }
+    if (name === "apply_patch" || /\*\*\* (Update|Add|Delete) File: /.test(raw)) return patchTool(raw, cwd);
     if (/^(shell|exec|exec_command|local_shell|container\.exec)$/.test(name)) return { text: "コマンドを実行", hit: raw.includes(ROOT), kind: "run" };
     if (name === "spawn_agent") return { text: "サブエージェントに依頼", hit: false, kind: "agent" };
     if (/web|search/i.test(name)) return { text: "Web を調べる", hit: false, kind: "web" };
+    return { text: `ツール: ${name}`, hit: false, kind: "other" };
+  }
+
+  // GitHub Copilot CLI の道具。名前は版で変わることがあるので、引数の形でも見分ける。
+  function copilotTool(name, a, cwd) {
+    name = String(name || "");
+    if (typeof a === "string") return /\*\*\* (Update|Add|Delete) File: /.test(a) ? patchTool(a, cwd) : { text: `ツール: ${name}`, hit: false, kind: "other" };
+    a = a || {};
+    const fp = a.path || a.file_path || a.filePath || "";
+    if (/^(edit|create|str_replace|str_replace_editor|write|write_file|insert|delete)$/i.test(name) && fp) return fileTool("edit", fp, cwd);
+    if (/^(view|read|read_file)$/i.test(name) && fp) return fileTool("read", fp, cwd);
+    if (/^(bash|powershell|shell)$/i.test(name)) return runTool(a.description, a.command);
+    if (/^(glob|grep|rg|search)$/i.test(name)) return { text: "ファイルを検索", hit: false, kind: "read" };
+    if (/web|fetch|browser/i.test(name)) return { text: "Web を調べる", hit: false, kind: "web" };
+    if (/^(task|agent|delegate)/i.test(name)) return { text: "サブエージェントに依頼", hit: false, kind: "agent" };
+    if (/todo|plan/i.test(name)) return { text: "作業の段取りを更新", hit: false, kind: "plan" };
+    return { text: `ツール: ${name}`, hit: false, kind: "other" };
+  }
+  // Cursor の道具（Write・StrReplace・Delete・Read・Shell・Glob・Grep・CallMcpTool など）
+  function cursorTool(name, a = {}, cwd) {
+    name = String(name || ""); a = a || {};
+    const fp = a.path || a.target_file || a.file_path || "";
+    if (/^(Write|StrReplace|Delete|EditNotebook|Edit|MultiEdit|ApplyPatch|SearchReplace)$/.test(name)) return typeof a.patch === "string" || typeof a.input === "string" ? patchTool(String(a.patch ?? a.input), cwd) : fileTool("edit", fp, cwd);
+    if (name === "Read" && fp) return fileTool("read", fp, cwd);
+    if (name === "Shell") return { ...runTool(a.description, a.command), hit: String(a.command || "").includes(ROOT) || inside(a.working_directory) };
+    if (name === "Glob" || name === "Grep" || name === "SemanticSearch") return { text: "ファイルを検索", hit: false, kind: "read" };
+    if (/^Web/.test(name)) return { text: "Web を調べる", hit: false, kind: "web" };
+    if (name === "Task") return { text: `サブエージェントに依頼: ${short(a.description, 40) || "作業"}`, hit: false, kind: "agent" };
+    if (/Todo|UpdateCurrentStep/.test(name)) return { text: "作業の段取りを更新", hit: false, kind: "plan" };
+    if (name === "CallMcpTool") return { text: `外部ツール: ${short(a.server, 30) || "MCP"}`, hit: false, kind: "other" };
     return { text: `ツール: ${name}`, hit: false, kind: "other" };
   }
 
@@ -105,7 +174,7 @@ export function createAgentWatcher(ROOT) {
     if (!mine) return;
     s.related = true; s.count++;
     if (!s.lastAt || at >= s.lastAt) { s.lastAt = at; s.lastText = info.text; s.state = "work"; }
-    actions.push({ at, agent: s.agent, sub: s.sub, session: s.id, text: info.text, file: info.file || "", kind: info.kind });
+    actions.push({ at, agent: s.agent, sub: s.sub, session: s.id, text: info.text, file: info.file || "", files: info.files || [], kind: info.kind });
   }
   function mark(s, at, state, text) {
     if (!(inside(s.cwd) || s.related)) return;
@@ -137,13 +206,34 @@ export function createAgentWatcher(ROOT) {
     }
   }
 
+  function copilotLine(F, o) {
+    const s = sess("p:" + F.f, "copilot", path.basename(path.dirname(F.f)).slice(0, 8));
+    const d = o.data || {}, at = o.timestamp; if (!at) return;
+    if (o.type === "session.start" || o.type === "session.resume") { const c = d.context?.cwd || d.cwd; if (c) s.cwd = c; if (!s.startedAt) s.startedAt = at; return; }
+    if (o.type === "user.message" && !d.parentAgentTaskId) { s.idleNext = false; return mark(s, at, "work", "指示を受けた"); }
+    if (o.type === "tool.execution_start") return act(s, at, copilotTool(d.toolName, d.arguments, s.cwd), d.toolCallId ? "p:" + d.toolCallId : "");
+    if (o.type === "assistant.message") { s.idleNext = !(Array.isArray(d.toolRequests) && d.toolRequests.length); return; }
+    if (o.type === "assistant.turn_end" && s.idleNext) { s.idleNext = false; return mark(s, at, "idle", "返答して、次の指示を待っている"); }
+    if (o.type === "session.shutdown") return mark(s, at, "idle", "セッションを終えた");
+  }
+  // Cursor: 1行が1つのメッセージ（{ role, message: { content: [...] } }）。時刻は読んだときのファイルの更新時刻。
+  function cursorLine(F, o, at) {
+    const s = sess("u:" + F.f, "cursor", (F.sub ? F.parent : path.basename(F.f, ".jsonl")).slice(0, 8), F.sub);
+    if (F.cwd) s.cwd = F.cwd;
+    if (!s.startedAt) s.startedAt = at;
+    const c = o.message?.content;
+    if (o.role === "user" && !F.sub) return mark(s, at, "work", "指示を受けた");
+    if (o.role === "assistant" && Array.isArray(c)) for (const b of c) if (b?.type === "tool_use") act(s, at, cursorTool(b.name, b.input, s.cwd), b.id ? "u:" + b.id : "");
+  }
+
   function readNew(F) {
     let st; try { st = fs.statSync(F.f); } catch { return false; }
     let r = files.get(F.f);
     if (!r) {
       files.set(F.f, r = { offset: Math.max(0, st.size - FIRST_READ), rest: "", skipFirst: st.size > FIRST_READ });
       // Codex の cwd は1行目にしかないので、途中から読むときも1行目だけは読む
-      if (F.agent === "codex" && r.skipFirst) { try { const fd = fs.openSync(F.f, "r"), b = Buffer.alloc(65536), n = fs.readSync(fd, b, 0, b.length, 0); fs.closeSync(fd); const l = b.subarray(0, n).toString("utf8").split("\n")[0]; codexLine(F, JSON.parse(l)); } catch {} }
+      // Copilot も、作業フォルダは最初の行（session.start）にしかない
+      if ((F.agent === "codex" || F.agent === "copilot") && r.skipFirst) { try { const fd = fs.openSync(F.f, "r"), b = Buffer.alloc(65536), n = fs.readSync(fd, b, 0, b.length, 0); fs.closeSync(fd); const l = b.subarray(0, n).toString("utf8").split("\n")[0]; (F.agent === "codex" ? codexLine : copilotLine)(F, JSON.parse(l)); } catch {} }
     }
     if (st.size < r.offset) { r.offset = 0; r.rest = ""; }
     if (st.size === r.offset) return false;
@@ -153,11 +243,11 @@ export function createAgentWatcher(ROOT) {
     r.offset += len;
     const lines = (r.rest + b.toString("utf8")).split("\n"); r.rest = lines.pop();
     if (r.skipFirst) { lines.shift(); r.skipFirst = false; }
-    const before = actions.length;
+    const before = actions.length, mt = new Date(st.mtimeMs).toISOString();
     for (const l of lines) {
       if (!l || l.length > 4 << 20) continue;
       let o; try { o = JSON.parse(l); } catch { continue; }
-      if (F.agent === "claude") claudeLine(F, o); else codexLine(F, o);
+      if (F.agent === "claude") claudeLine(F, o); else if (F.agent === "codex") codexLine(F, o); else if (F.agent === "copilot") copilotLine(F, o); else cursorLine(F, o, mt);
     }
     return actions.length !== before || lines.length > 0;
   }
@@ -190,6 +280,10 @@ export function createAgentWatcher(ROOT) {
     if (!f.endsWith(".jsonl")) return null;
     const cx = CODEX();
     if (f.startsWith(cx + path.sep)) return { f, agent: "codex" };
+    const cp = COPILOT();
+    if (f.startsWith(cp + path.sep)) { const parts = path.relative(cp, f).split(path.sep); return parts.length === 2 && parts[1] === "events.jsonl" ? { f, agent: "copilot" } : null; }
+    const cu = CURSOR();
+    if (f.startsWith(cu + path.sep)) { const td = path.join(cu, path.relative(cu, f).split(path.sep)[0], "agent-transcripts"); return cursorFiles(0, td).find(F => F.f === f) || null; }
     for (const base of bases) {
       if (!f.startsWith(base + path.sep)) continue;
       const parts = path.relative(base, f).split(path.sep);
@@ -233,6 +327,11 @@ export function createAgentWatcher(ROOT) {
     const month = path.join(cx, ...ymd(t).slice(0, 2));
     if (fs.existsSync(month)) { want.add(month); watch(month, false, () => rescan()); }
     for (const day of [t, t - DAY]) { const dir = path.join(cx, ...ymd(day)); if (fs.existsSync(dir)) { want.add(dir); watch(dir, false, onJsonl(dir)); } }
+    // Copilot: session-state/ の中まで（セッションごとのフォルダに events.jsonl がある）
+    const cp = COPILOT(); if (fs.existsSync(cp)) { want.add(cp); watch(cp, true, onJsonl(cp)); }
+    // Cursor: このプロジェクトに当たるフォルダの agent-transcripts/ の中まで
+    const cu = CURSOR(); let cds = []; try { cds = fs.readdirSync(cu, { withFileTypes: true }); } catch {}
+    for (const d of cds) if (d.isDirectory() && cursorMatch(d.name)) { const dir = path.join(cu, d.name, "agent-transcripts"); if (fs.existsSync(dir)) { want.add(dir); watch(dir, true, onJsonl(dir)); } }
     for (const [dir, w] of watchers) if (!want.has(dir)) { try { w.close(); } catch {} watchers.delete(dir); }
   }
   // onChange: 新しい記録を読んだときに呼ぶ。見張りを1つも始められなかったら false を返す（呼び出し側は短い間隔の poll に戻す）。
@@ -252,7 +351,18 @@ export function createAgentWatcher(ROOT) {
     return { sessions: list, actions: actions.slice(0, 60) };
   }
 
-  return { poll, view, startWatch, get version() { return version; } };
+  // そのファイルを、その時刻の前後に編集した AI（作業記録から分かるもの）。分からなければ null。
+  function editorOf(file, t, win = 60e3) {
+    let best = null, bd = Infinity;
+    for (const a of actions) {
+      if (a.kind !== "edit" || !(a.files || []).includes(file)) continue;
+      const d = Math.abs(new Date(a.at).getTime() - t);
+      if (d <= win && d < bd) { best = a; bd = d; }
+    }
+    return best && { agent: best.agent, sub: best.sub, session: best.session };
+  }
+
+  return { poll, view, startWatch, editorOf, get version() { return version; } };
 }
 
 // 最近 Claude Code・Codex で作業したフォルダ（プロジェクトの切り替えの候補に使う）。30日以内、新しい順。

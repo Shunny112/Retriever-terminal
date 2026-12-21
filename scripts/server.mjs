@@ -16,6 +16,8 @@ import { execFile, execFileSync, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { detect, projectRoot } from "./detect.mjs";
 import { createAgentWatcher, recentWorkDirs } from "./agents.mjs";
+import { createProcWatcher, AI_CLIS } from "./procs.mjs";
+import { createIcons } from "./icons.mjs";
 import { createUpdater, readVersion } from "./update.mjs";
 import { createIntegrations } from "./integrations.mjs";
 import { fillCommonPath, fillShellPath } from "./env-path.mjs";
@@ -365,6 +367,7 @@ const knownChanged = () => new Set(LOCAL_REPOS.flatMap(R => (state.local[R.key]?
 async function flushTouches() {
   const list = [...pending]; pending.clear();
   const ign = await gitIgnored(list); const at = now(); let n = 0;
+  const running = procs ? await procs.get(1000) : []; let probes = 0;
   for (const rel of list) {
     if (ign.has(rel)) continue;
     let st = null; try { st = fs.statSync(path.join(ROOT, rel)); } catch {}
@@ -374,7 +377,9 @@ async function flushTouches() {
     if (!st && prev === undefined && !act.touches.some(t => t.path === rel) && !knownChanged().has(rel)) continue; // 知らないファイルが消えた（一時ファイルなど）
     if (st) mtimes.set(rel, st.mtimeMs); else mtimes.delete(rel);
     const kind = st ? "保存" : "削除";
-    act.touches = act.touches.filter(t => t.path !== rel); act.touches.unshift({ path: rel, at, kind }); n++;
+    // 書いているプロセスを直接見るのは、1回にまとめた保存のうち最初の5件まで（lsof を呼びすぎない）
+    const who = await whoTouched(rel, Date.parse(at), running, st && probes++ < 5);
+    act.touches = act.touches.filter(t => t.path !== rel); act.touches.unshift({ path: rel, at, kind, ...who }); n++;
   }
   if (!n) return;
   act.touches.splice(100); bump(0); actDirty = true;
@@ -425,6 +430,40 @@ function watchGitDir(R) {
 }
 
 const agents = ACT.agents ? createAgentWatcher(ROOT) : null;
+// このフォルダで動いている AI の CLI（作業記録を読めないものも含む）。ファイルを書き換えた AI の候補を出すのにも使う。
+const procs = ACT.agents ? createProcWatcher(ROOT) : null;
+const AI_NAME = { ...Object.fromEntries(AI_CLIS.map(([id, name]) => [id, name])), grokbot: "Grok Bot" };
+let aiIcons = null;
+// ファイルを書き換えたのが誰か。次の順に決める。
+// 1. 作業記録に「そのファイルを編集した」とある → 確か（how: "log"）
+// 2. 保存の直後にそのファイルを開いているプロセスが、AI か AI の子孫 → 確か（how: "proc"）
+// 3. その時このフォルダで AI（か、その子孫）が動いていた → 候補（1種類なら「たぶん」）。何も動いていなければ人かエディタ。
+async function whoTouched(rel, t, running, probe) {
+  const e = agents?.editorOf(rel, t);
+  if (e) return { by: e.agent, bySub: !!e.sub, sure: true, how: "log" };
+  if (probe && procs) { const w = await procs.writerOf(path.join(ROOT, rel)).catch(() => null); if (w) return { by: w.id, sure: true, how: "proc" }; }
+  const ids = [...new Set((running || []).map(p => p.id))];
+  return ids.length ? { by: ids.join(","), sure: false } : {};
+}
+// 作業記録が後から届いたら、さかのぼって「確か」に直す
+function attributeLate(fresh) {
+  let hit = false;
+  for (const a of fresh) {
+    if (a.kind !== "edit" || !a.files?.length) continue;
+    for (const t of act.touches) {
+      if (t.sure || !a.files.includes(t.path) || Math.abs(Date.parse(t.at) - Date.parse(a.at)) > 60e3) continue;
+      t.by = a.agent; t.bySub = !!a.sub; t.sure = true; t.how = "log"; hit = true;
+    }
+  }
+  return hit;
+}
+let procsSeen = "";
+// 動いている AI の一覧が変わったら画面を更新する（作業記録を読めない AI も「動いている」と出すため）
+async function pollProcs() {
+  if (!procs) return;
+  const k = JSON.stringify(await procs.get(0));
+  if (k !== procsSeen) { procsSeen = k; pushSoon(); }
+}
 // 記録の .jsonl は見張っていて、書き足されたらすぐ読む（onAgents）。見張れないときや日付が変わったときのために、予備で20秒ごとにも読む。
 function pollAgents() {
   if (!agents) return;
@@ -433,7 +472,7 @@ function pollAgents() {
 function onAgents() {
   try {
     const fresh = agents.view().actions.filter(a => !act.lastAi || a.at > act.lastAi);
-    if (fresh.length) { act.lastAi = fresh[0].at; for (const a of fresh) bump(1, new Date(a.at).getTime()); actDirty = true; }
+    if (fresh.length) { act.lastAi = fresh[0].at; for (const a of fresh) bump(1, new Date(a.at).getTime()); attributeLate(fresh); actDirty = true; }
     noteAgents();
     pushSoon();
   } catch (e) { console.error("AI の記録を読めませんでした: " + e.message); }
@@ -445,7 +484,7 @@ function noteAgents() {
     if (s.sub) continue;
     const k = s.agent + "|" + s.id, prev = aiPrev.get(k);
     if (!aiFirst && prev && prev.state !== "idle" && s.state === "idle")
-      macNotify("ai", `${TITLE}：${s.agent === "codex" ? "Codex" : "Claude Code"} の作業が終わりました`, prev.text ? "最後にしていたこと：" + prev.text : "返答して、次の指示を待っています", "ai|" + k + "|" + s.lastAt);
+      macNotify("ai", `${TITLE}：${AI_NAME[s.agent] || s.agent} の作業が終わりました`, prev.text ? "最後にしていたこと：" + prev.text : "返答して、次の指示を待っています", "ai|" + k + "|" + s.lastAt);
     aiPrev.set(k, { state: s.state, text: s.state === "idle" ? prev?.text || "" : s.lastText });
   }
   aiFirst = false;
@@ -453,7 +492,7 @@ function noteAgents() {
 function activityView() {
   const end = Date.now(), n = 72, start = Math.floor(end / BIN) * BIN - (n - 1) * BIN;
   const bins = Array.from({ length: n }, (_, i) => { const k = start + i * BIN; return [k, ...(act.bins[k] || [0, 0])]; });
-  return { on: ACT, touches: act.touches.slice(0, 20), lastSave: state.lastSave || act.touches[0]?.at || "", bins, binMs: BIN, ...(agents ? agents.view() : { sessions: [], actions: [] }) };
+  return { on: ACT, touches: act.touches.slice(0, 20), lastSave: state.lastSave || act.touches[0]?.at || "", bins, binMs: BIN, ...(agents ? agents.view() : { sessions: [], actions: [] }), procs: procs ? procs.latest : [] };
 }
 
 // ---- 配信（SSE）----
@@ -518,6 +557,7 @@ loopSites(); loopRepos(); loopLocal(); pollAgents();
 pathReady.then(added => { if (added.length) { loopRepos(); integ.refresh(); } });
 for (const R of LOCAL_REPOS) watchGitDir(R);
 setInterval(pollAgents, agents && agents.startWatch(onAgents) ? 20000 : 3000);
+if (procs) { pollProcs(); setInterval(pollProcs, 15000); }
 // GitHub は、最後に全部読んでから IV.github 秒たったら読む（push を見つけて読んだ直後に、また読まない）
 setInterval(loopSites, IV.sites * 1000); setInterval(() => Date.now() - lastRepos >= IV.github * 1000 - 500 && loopRepos(), 5000); setInterval(loopLocal, IV.local * 1000);
 if (GH_REPOS.length) {
@@ -907,6 +947,12 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET") return json(200, view());
     if (req.method !== "POST" || !sameSite(req)) return json(403, { error: "forbidden" });
     await updater.check(true); return json(200, view());
+  }
+  // AI のアイコン（このパソコンのアプリや拡張機能から取り出す。無ければ頭文字）
+  if (u.pathname.startsWith("/ai-icon/")) {
+    const ic = (aiIcons ||= createIcons(REG_DIR)).get(u.pathname.slice(9));
+    res.writeHead(200, { "content-type": ic.type, "cache-control": "max-age=86400", "x-content-type-options": "nosniff" });
+    return res.end(ic.body);
   }
   if (u.pathname === "/english.js" || u.pathname === "/language.js") {
     res.writeHead(200, { "content-type": TYPES[".js"], "cache-control": "no-store" });

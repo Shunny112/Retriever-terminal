@@ -351,6 +351,9 @@ td.num, th.num { text-align:right; white-space:nowrap; }
 .tbox { border-top:1px solid var(--line); margin-top:12px; }
 td .plus { color:var(--green); } td .minus { color:var(--bad); }
 .tag { font-size:11.5px; color:var(--faint); white-space:nowrap; }
+.ai-ic { width:20px; height:20px; border-radius:5px; vertical-align:middle; object-fit:contain; }
+.ai-ic.s { width:16px; height:16px; border-radius:4px; }
+.ai-ics { display:inline-flex; gap:3px; vertical-align:middle; }
 .lead { font-size:12.5px; color:var(--sub); margin:10px 0 0; }
 details.more summary, details.tbl summary { cursor:pointer; color:var(--sub); font-size:12.5px; padding:8px 10px; }
 details.more summary:hover, details.tbl summary:hover { color:var(--text); }
@@ -587,7 +590,7 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
   </div>
   <div id="sec-act">
     <div class="card">
-      <div class="card-h"><h3>いま作業していること</h3><small>ファイルの保存と、Claude Code・Codex の動きを見ています</small></div>
+      <div class="card-h"><h3>いま作業していること</h3><small>ファイルの保存と、AI（Claude Code・Codex・Copilot・Cursor・Gemini など）の動きを見ています</small></div>
       <div class="now" id="now"><span><span class="dot"></span><b>確かめています</b></span></div>
       <div class="strip" id="strip"></div>
     </div>
@@ -724,7 +727,7 @@ svg.chart text.lab { font-size:12px; fill:var(--text); font-weight:600; }
     <h1 id="wz-title">Retriever へようこそ</h1>
     <p class="wz-lead"><b id="wz-proj"></b> の開発の様子を、この画面で自動で更新しながら見られます。はじめに、お知らせと見た目を決めて、資料がそろっているかを確かめます。あとからいつでも変えられます。</p>
     <ul class="wz-list">
-     <li><b>手元の作業</b><span>ブランチ・コミットしていない変更・AI（Claude Code・Codex）の動き</span></li>
+     <li><b>手元の作業</b><span>ブランチ・コミットしていない変更・AI（Claude Code・Codex・Copilot・Cursor・Gemini など）の動き</span></li>
      <li><b>本番</b><span>サイトが応答しているか、動いている版、応答時間</span></li>
      <li><b>GitHub</b><span>PR・CI・マージ・コミット・リリース</span></li>
      <li><b>資料</b><span>プロジェクトの .md と .html。直すとすぐ表示が変わります</span></li>
@@ -984,8 +987,18 @@ function renderLocal(st) {
 // ---- いま作業していること ----
 const secs = iso => iso ? (Date.now() - new Date(iso)) / 1000 : Infinity;
 const ago2 = iso => { const s = secs(iso); if (s === Infinity) return "—"; if (s < 10) return "たった今"; if (s < 60) return Math.floor(s) + "秒前"; return ago(iso); };
-const AGENT = { claude: "Claude Code", codex: "Codex" };
-const agentName = a => AGENT[a.agent] + (a.sub ? "（サブエージェント）" : "");
+const AGENT = { claude: "Claude Code", codex: "Codex", copilot: "GitHub Copilot CLI", cursor: "Cursor", gemini: "Gemini CLI", aider: "Aider", opencode: "OpenCode", qwen: "Qwen Code", amp: "Amp", droid: "Factory Droid", crush: "Crush", goose: "Goose", kiro: "Kiro CLI", grok: "Grok CLI", grokbot: "Grok Bot" };
+const agentName = a => (AGENT[a.agent] || a.agent) + (a.sub ? "（サブエージェント）" : "");
+// AI のアイコン（サーバーがこのパソコンのアプリから取り出す）。読めなかったら名前の文字に戻す。
+const aiIcon = (id, title, small) => `<img class="ai-ic${small ? " s" : ""}" src="/ai-icon/${encodeURIComponent(id)}" alt="${esc(title)}" title="${esc(title)}" onerror="this.replaceWith(document.createTextNode(this.alt))">`;
+// ファイルを書き換えたのは誰か。作業記録で分かったもの（確か）と、その時このフォルダで動いていた AI（たぶん）を分けて出す。
+function byWho(f) {
+  if (!f.by) return '<span class="sub" title="その時このフォルダで動いていた AI はありません（人かエディタの保存）">—</span>';
+  const names = f.by.split(",").map(id => AGENT[id] || id);
+  if (f.sure) return `<span title="${f.how === "proc" ? "保存の直後に、この AI（かその AI が動かしたコマンド）がファイルを開いていました" : "AI の作業記録に、このファイルを編集した記録があります"}">${aiIcon(f.by, agentName({ agent: f.by, sub: f.bySub }))}</span>`;
+  const ids = f.by.split(",");
+  return `<span class="sub" title="作業記録には無いが、その時このフォルダで動いていた AI です。人がエディタで保存した場合もあります">${ids.length > 1 ? "候補" : "たぶん"} <span class="ai-ics">${ids.map((id, i) => aiIcon(id, names[i], true)).join("")}</span></span>`;
+}
 function sessState(s) { if (s.state === "idle") return ["指示待ち", "sub"]; return secs(s.lastAt) < 90 ? ["作業中", "ok"] : ["動きなし（" + ago(s.lastAt) + "から）", "sub"]; }
 function renderActivity(st) {
   const a = st.activity; if (!a) return;
@@ -1009,22 +1022,25 @@ function renderActivity(st) {
   $("#strip").innerHTML = rows.join("") + `<div class="axis"><span>${t(0)}</span><span>${t(24)}</span><span>${t(48)}</span><span>今</span></div><p class="vnote">直近12時間を10分ごとに区切り、動きが多いほど濃く塗っています。</p>`;
   // AI
   if (a.on.agents) {
-    const sesRow = s => { const [t2, c] = sessState(s); return `<tr><td>${esc(agentName(s))}<div class="sub mono">${esc(s.id)}${s.where && s.where !== "." ? "・" + esc(s.where) : ""}</div></td><td class="${c} nowrap">${t2}</td><td translate="no">${esc(s.lastText)}</td><td class="sub nowrap">${ago2(s.lastAt)}</td></tr>`; };
+    const sesRow = s => { const [t2, c] = sessState(s); return `<tr><td class="nowrap">${aiIcon(s.agent, agentName(s))}<div class="sub mono">${s.sub ? "サブ・" : ""}${esc(s.id)}${s.where && s.where !== "." ? "・" + esc(s.where) : ""}</div></td><td class="${c} nowrap">${t2}</td><td translate="no">${esc(s.lastText)}</td><td class="sub nowrap">${ago2(s.lastAt)}</td></tr>`; };
     const live = a.sessions.filter(s => s.state !== "idle"), waiting = a.sessions.filter(s => s.state === "idle");
-    const ses = live.map(sesRow).join("") || `<tr><td colspan="4" class="empty">${a.sessions.length ? "いま動いている AI はありません。" : "この6時間に、このプロジェクトで動いた Claude Code・Codex はありません。"}</td></tr>`;
+    // 作業記録を読めない AI（Gemini CLI・Aider など）は、プロセスが動いていることだけを出す。記録を読める AI は、記録の行が無いときだけ出す。
+    const logged = new Set(live.map(s => s.agent)), seenP = new Set();
+    const procRows = (a.procs || []).filter(p => !logged.has(p.id) && !seenP.has(p.id + p.where) && seenP.add(p.id + p.where)).map(p => `<tr><td class="nowrap">${aiIcon(p.id, AGENT[p.id] || p.name)}<div class="sub mono">pid ${esc(String(p.pid))}${p.where && p.where !== "." ? "・" + esc(p.where) : ""}</div></td><td class="ok nowrap">動いている</td><td class="sub">${["claude", "codex", "copilot", "cursor"].includes(p.id) ? "まだ操作の記録はありません" : "作業記録は読めないので、動いていることだけを出しています"}</td><td class="sub nowrap">—</td></tr>`);
+    const ses = live.map(sesRow).join("") + procRows.join("") || `<tr><td colspan="4" class="empty">${a.sessions.length ? "いま動いている AI はありません。" : "この6時間に、このプロジェクトで動いた AI はありません。"}</td></tr>`;
     const wait = waiting.length ? `<details class="more"><summary>指示待ちのセッション ${waiting.length}件を見る</summary><table><tbody>${waiting.map(sesRow).join("")}</tbody></table></details>` : "";
-    const acts = a.actions.slice(0, 10).map(x => `<li><time>${fHMS(x.at)}</time><span><span class="tag">${esc(agentName(x))}</span> <span translate="no">${esc(x.text)}</span></span></li>`).join("")
+    const acts = a.actions.slice(0, 10).map(x => `<li><time>${fHMS(x.at)}</time><span>${aiIcon(x.agent, agentName(x), true)} <span translate="no">${esc(x.text)}</span></span></li>`).join("")
       || '<li class="empty">まだ記録はありません。</li>';
     $("#act-ai").innerHTML = `<h3>AI のセッション</h3><table><thead><tr><th>AI</th><th>状態</th><th>最後の操作</th><th>時刻</th></tr></thead><tbody>${ses}</tbody></table>${wait}
       <h3>AI の操作（新しい順）</h3><ol class="ev">${acts}</ol>`;
   } else $("#act-ai").innerHTML = "";
   // ファイル
   if (a.on.files) {
-    const tf = a.touches.slice(0, 10).map(f => `<tr><td class="mono" translate="no">${esc(f.path)}</td><td class="tag">${esc(f.kind)}</td><td class="sub" style="white-space:nowrap">${ago2(f.at)}</td></tr>`).join("")
-      || '<tr><td colspan="3" class="empty">サイトを起動してから、まだ保存はありません。</td></tr>';
+    const tf = a.touches.slice(0, 10).map(f => `<tr><td class="mono" translate="no">${esc(f.path)}</td><td class="tag">${esc(f.kind)}</td>${a.on.agents ? `<td class="nowrap">${byWho(f)}</td>` : ""}<td class="sub" style="white-space:nowrap">${ago2(f.at)}</td></tr>`).join("")
+      || `<tr><td colspan="${a.on.agents ? 4 : 3}" class="empty">サイトを起動してから、まだ保存はありません。</td></tr>`;
     const loc = Object.values(st.local || {}).filter(r => r && !r.error);
     const sum = loc.length ? `コミットしていない変更は ${loc.reduce((s, r) => s + (r.changed || 0), 0)} ファイル、<span class="plus">+${loc.reduce((s, r) => s + (r.added || 0), 0)}</span> <span class="minus">−${loc.reduce((s, r) => s + (r.deleted || 0), 0)}</span> 行です（中身は「手元の作業」のタブ）。` : "";
-    $("#act-files").innerHTML = `<h3>最近保存したファイル</h3><table><thead><tr><th>ファイル</th><th>種類</th><th>時刻</th></tr></thead><tbody>${tf}</tbody></table>${sum ? `<p class="lead">${sum}</p>` : ""}`;
+    $("#act-files").innerHTML = `<h3>最近保存したファイル</h3><table><thead><tr><th>ファイル</th><th>種類</th>${a.on.agents ? "<th>書き換えたもの</th>" : ""}<th>時刻</th></tr></thead><tbody>${tf}</tbody></table>${sum ? `<p class="lead">${sum}</p>` : ""}`;
   } else $("#act-files").innerHTML = "";
 }
 document.addEventListener("visibilitychange", () => { if (HIDDEN()) return; flush(); if (SER.length) loadSeries(); });

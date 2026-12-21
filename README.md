@@ -12,7 +12,7 @@ Retriever is a Mac app that shows the current state of the project you are worki
 
 | Section | Contents |
 |---|---|
-| Now | Whether you are working or idle, the last saved file, what Claude Code and Codex are doing, and a 12-hour activity strip |
+| Now | Whether you are working or idle, the last saved file and which AI changed it, what your AI tools (Claude Code, Codex, Copilot CLI, Cursor, Gemini CLI, Grok and more) are doing, and a 12-hour activity strip |
 | Pinned docs | Design docs and handover notes you must read, pinned to the top. Files outside the project folder are allowed |
 | Notes | A note that saves as you type. Earlier versions can be restored |
 | Local work | Branch, uncommitted changes (lines per file), unpushed commits, recent commits |
@@ -84,7 +84,7 @@ The interface is in Japanese by default. To switch to English, open Settings (�
 ## Privacy and safety
 
 - The site listens on 127.0.0.1 only. Nothing is sent anywhere.
-- It only reads: git status, `gh` PR lists, production responses, your docs folder, and Claude Code / Codex session logs (tool names, file names and command descriptions only; never your prompts or the AI's replies).
+- It only reads: git status, `gh` PR lists, production responses, your docs folder, Claude Code / Codex / GitHub Copilot CLI / Cursor session logs (tool names, file names and command descriptions only; never your prompts or the AI's replies), and the process list (to tell which AI is running in the project and which one changed a file; command arguments are never shown).
 - File activity is tracked by name and time only. Contents are not read.
 - The screen does not call any AI, so it uses no tokens while you look at it.
 - Notes and logs stay in `<project>/.dev-status/` and are never committed.
@@ -126,7 +126,7 @@ curl -fsSL https://raw.githubusercontent.com/Shunny112/Retriever-terminal/main/a
 
 | 欄 | 中身 |
 |---|---|
-| いま作業していること | 作業中か、手が止まっているか。最後に保存したファイル、Claude Code・Codex が今やっていること、直近12時間の動きの帯 |
+| いま作業していること | 作業中か、手が止まっているか。最後に保存したファイルと、それを書き換えた AI。Claude Code・Codex・Copilot CLI・Cursor・Gemini CLI・Grok などが今やっていること、直近12時間の動きの帯 |
 | 必須の資料 | 設計書や引き継ぎなど「これだけは必ず見る」資料を、概要のいちばん上に固定します。プロジェクトの外のフォルダにある資料も指定できます |
 | メモ | 書くと自動で保存されます。前の版に戻すこともできます |
 | 手元の作業 | 作業中のブランチ、まだコミットしていない変更（ファイルごとの行数つき）、まだ push していないコミット、最近のコミット |
@@ -322,7 +322,8 @@ sh release.sh 1.1.0 "変えたことの短い説明"
 - **データの置き場所**: メモ・記録・設定は、そのプロジェクトの `.dev-status/` に置かれます。git の除外設定（`.git/info/exclude`）に自動で足すので、commit されません。
 - **開ける人**: このパソコンからしか開けません（127.0.0.1）。
 - **トークン**: サイト自体は AI を使わないので、トークンを消費しません。
-- **AI の動き**: Claude Code と Codex がパソコンに残す作業記録を読んで出します。指示の文面や AI の返答、コマンドの引数は画面に出しません。止めたいときは設定に `"activity": { "agents": false }` と書きます。
+- **AI の動き**: Claude Code・Codex・GitHub Copilot CLI・Cursor がパソコンに残す作業記録を読んで出します。作業記録を読めない AI（Gemini CLI・Grok CLI・Grok Bot・Aider・OpenCode など）は、プロセスの一覧から「このフォルダで動いているか」を出します。AI はアイコンで示し、アイコンはパソコンに入っているアプリや VS Code の拡張機能から取り出します。指示の文面や AI の返答、コマンドの引数は画面に出しません。止めたいときは設定に `"activity": { "agents": false }` と書きます。
+- **書き換えた AI**: ファイルの保存を見つけると、次の順にどの AI が書き換えたかを決めて「最近保存したファイル」に出します。① 作業記録にそのファイルの編集がある ② 保存の直後にそのファイルを開いているプロセスが、AI か AI の動かしたコマンド ③ そのときこのフォルダで AI が動いていた（「たぶん」と出す）。どれでもなければ人かエディタの保存とみなします。②と③は macOS と Linux だけで動きます。Mac アプリ（Swift 版）にはまだ入っていません。
 - **書き込み**: 本番や GitHub に書き込むことはありません。読み取りだけです。
 - **自動の更新**: GitHub（api.github.com と codeload.github.com）に、最新のリリースを問い合わせてダウンロードします。送るのは問い合わせだけで、プロジェクトの中身や個人の情報は送りません。
 - **安全**: 他のサイトからは、このサイトの中身を読むこともメモを書き換えることもできません。資料は資料のフォルダの中だけを見せます。
