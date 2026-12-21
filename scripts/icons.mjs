@@ -56,7 +56,8 @@ export function createIcons(regDir) {
   const cacheDir = path.join(regDir, "icons"), mem = new Map();
   // { type, body } を返す。id は英小文字だけを受け付ける。
   function get(id) {
-    id = String(id || "").toLowerCase(); if (!/^[a-z]{1,20}$/.test(id)) id = "";
+    // 知っている AI の名前だけを受け付ける（それ以外は1つの「?」にまとめ、名前ごとに覚えない）
+    id = String(id || "").toLowerCase(); if (!Object.hasOwn(SOURCES, id) && !Object.hasOwn(LETTER, id)) id = "";
     if (mem.has(id)) return mem.get(id);
     let out = null;
     try {
