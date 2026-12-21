@@ -26,7 +26,8 @@ export const AI_CLIS = [
   ["grok", "Grok CLI", /(^|\/)grok$|\.grok\/bin\/grok$/],
 ];
 // アプリの中から AI がコマンドを動かすもの。アプリ本体の子孫のプロセス（.app の中のヘルパーを除く）を、その AI の作業とみなす。
-const APP_HOSTS = [["grokbot", "Grok Bot", /\/Grok Bot\.app\/Contents\/MacOS\/Grok Bot$/]];
+// 4つ目は、そのアプリ自身のヘルパーの場所（ここにあるプロセスは画面や通信の係なので、AI の作業とはみなさない）。
+const APP_HOSTS = [["grokbot", "Grok Bot", /\/Grok Bot\.app\/Contents\/MacOS\/Grok Bot$/, "/Grok Bot.app/Contents/"]];
 // AI そのものではなく、手伝いで動いているもの（作業フォルダが同じでもファイルは書かない）
 const HELPER = /--chrome-native-host|\bmcp\b|app-server|--native-messaging|\blsp\b|language-server/;
 const RUNTIME = /(^|\/)(node|bun|deno|python3?(\.\d+)?|uv|npx|pnpm|tsx)$/;
@@ -74,15 +75,16 @@ export function createProcWatcher(ROOT) {
     return null;
   }
   // そのプロセスを動かしている AI。自分か親をたどって最初に見つかった AI と、その pid を返す。
-  // アプリ自身のヘルパー（.app の中のもの）は AI の作業とはみなさないが、その子（ヘルパーが起こしたコマンド）はみなす。
+  // アプリ自身のヘルパー（Grok Bot.app の中のもの）は AI の作業とはみなさないが、その子（ヘルパーが起こしたコマンド）はみなす。
+  // ほかのアプリの中にあるプログラム（Xcode の python3 など）は、AI が動かしたコマンドとしてふつうに数える。
   function ownerOf(pid, ps = snap) {
     const self = ps.get(pid); if (!self || pid === process.pid) return null;
     if (rootAi(self)) return { ...rootAi(self), root: pid };
-    if (/\.app\/Contents\//.test(self.args)) return null;
     let cur = self.ppid;
     for (let i = 0; i < 40 && cur > 1; i++) {
       const p = ps.get(cur); if (!p) return null;
-      const ai = rootAi(p); if (ai) return { ...ai, root: cur };
+      const ai = rootAi(p);
+      if (ai) { const host = APP_HOSTS.find(h => h[0] === ai.id); return host && self.args.includes(host[3]) ? null : { ...ai, root: cur }; }
       cur = p.ppid;
     }
     return null;
